@@ -157,7 +157,7 @@ fun SettingsScreen(
             val account = user
             if (account == null) {
                 Text(
-                    "로그인하면 즐겨찾기를 저장하고 다른 기기에서도 볼 수 있어요",
+                    "로그인하면 즐겨찾기를 저장할 수 있어요",
                     style = MaterialTheme.typography.bodySmall,
                     color = BloomTheme.colors.textSecondary,
                 )
