@@ -117,9 +117,9 @@ internal fun signInMessage(error: Throwable): String? = when (error) {
 }
 
 /**
- * S-08 설정: 계정 · 화면 · 권한 · 추천 · 정보 순.
- * TODO(트랙 A): 실제 Google 로그인(Credential Manager + Firebase), 위치·알림 권한 상태, 잠금화면 알림 표시 안내,
- *  추천 기록 관리(S-08-D1), 동기화 시각 표시.
+ * S-08 설정: 계정, 화면, 권한, 정보 순. Google 로그인(Credential Manager + Firebase), 위치, 알림 권한 상태, 잠금화면 알림 표시 안내.
+ * 추천 기록 관리(S-08-D1)는 추천순 제외로 미구현(#28).
+ * TODO: 즐겨찾기 서버 동기화 후 마지막 동기화 시각 표시
  */
 @Composable
 fun SettingsScreen(

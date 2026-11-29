@@ -45,7 +45,8 @@ import com.bloom.core.model.Place
 
 /**
  * S-09 장소 상세(시트). S-01 지도 핀 / S-06 지도 핀·목록 행에서 열린다.
- * TODO(트랙 A): 열 때마다 실시간 재조회(S-09-2 로딩 / S-09-4 오류), 카카오맵 '자세히 보기' 링크, 추천 근거 칩.
+ * 상태: 불러오는 중(S-09-2 스켈레톤), 오류(S-09-4, 다시 시도), 정상. 카카오맵 '자세히 보기' 링크.
+ * TODO: 재검색 조건 기반 재조회는 #14 이후 교체
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
