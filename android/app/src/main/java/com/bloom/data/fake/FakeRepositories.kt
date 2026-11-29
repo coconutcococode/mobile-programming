@@ -5,7 +5,6 @@ import com.bloom.core.model.ArrivalInfo
 import com.bloom.core.model.ArrivalStatus
 import com.bloom.core.model.Favorite
 import com.bloom.core.model.LatLng
-import com.bloom.core.model.NearbySort
 import com.bloom.core.model.Place
 import com.bloom.core.model.PlaceCategory
 import com.bloom.core.model.PlaceLimits
@@ -51,12 +50,9 @@ class FakePlaceRepository @Inject constructor() : PlaceRepository {
             ?: Result.failure(NotFoundException())
     }
 
-    override suspend fun nearby(center: LatLng, category: PlaceCategory, sort: NearbySort): Result<List<Place>> {
+    override suspend fun nearby(center: LatLng, category: PlaceCategory): Result<List<Place>> {
         delay(FAKE_LATENCY_MILLIS)
-        val places = SamplePlaces.all.filter { it.category == category }
-        return Result.success(
-            if (sort == NearbySort.DISTANCE) places.sortedBy { it.distanceMeters } else places,
-        )
+        return Result.success(SamplePlaces.all.filter { it.category == category }.sortedBy { it.distanceMeters })
     }
 }
 

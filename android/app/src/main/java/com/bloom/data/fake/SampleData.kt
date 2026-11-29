@@ -28,7 +28,6 @@ object SamplePlaces {
         placeUrl = "https://place.map.kakao.com/",
         distanceMeters = 150,
         walkMinutes = 2,
-        recommendReason = "자주 찾는 카테고리",
     )
     val ConvenienceStore = Place(
         id = "sample-cvs-1",

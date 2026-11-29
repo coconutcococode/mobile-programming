@@ -42,7 +42,6 @@ import com.bloom.core.location.LocationTracker
 import com.bloom.core.map.KakaoMapView
 import com.bloom.core.map.MapMarker
 import com.bloom.core.model.LatLng
-import com.bloom.core.model.NearbySort
 import com.bloom.core.model.Place
 import com.bloom.core.model.PlaceCategory
 import com.bloom.core.model.PlaceLimits
@@ -83,9 +82,6 @@ class NearbyViewModel @Inject constructor(
     private val _category = MutableStateFlow(PlaceCategory.CAFE)
     val category: StateFlow<PlaceCategory> = _category.asStateFlow()
 
-    private val _sort = MutableStateFlow(NearbySort.DISTANCE)
-    val sort: StateFlow<NearbySort> = _sort.asStateFlow()
-
     /** 주변 검색 중심. 위치 권한이 없거나 위치를 못 받으면 서울시청 주변 */
     private val _center = MutableStateFlow(LatLng.SeoulCityHall)
     val center: StateFlow<LatLng> = _center.asStateFlow()
@@ -117,28 +113,11 @@ class NearbyViewModel @Inject constructor(
                 load()
             }
         }
-        // 로그아웃하면 추천순을 거리순으로 되돌림
-        viewModelScope.launch {
-            authRepository.currentUser.collect { user ->
-                if (user == null && _sort.value == NearbySort.RECOMMENDED) {
-                    _sort.value = NearbySort.DISTANCE
-                    load()
-                }
-            }
-        }
     }
 
     fun onCategoryChange(value: PlaceCategory) {
         if (value == _category.value) return
         _category.value = value
-        load()
-    }
-
-    fun onSortChange(value: NearbySort) {
-        if (value == _sort.value) return
-        // 비로그인은 거리순만(S-06-B1)
-        if (value == NearbySort.RECOMMENDED && !isLoggedIn.value) return
-        _sort.value = value
         load()
     }
 
@@ -148,7 +127,7 @@ class NearbyViewModel @Inject constructor(
         loadJob = viewModelScope.launch {
             _places.value = UiState.Loading
             _selectedPlace.value = null
-            _places.value = placeRepository.nearby(_center.value, _category.value, _sort.value).fold(
+            _places.value = placeRepository.nearby(_center.value, _category.value).fold(
                 onSuccess = { list -> if (list.isEmpty()) UiState.Empty else UiState.Success(list.take(PlaceLimits.MAX_NEARBY)) },
                 onFailure = { UiState.Error(it.toAppError()) },
             )
@@ -204,7 +183,6 @@ fun NearbyScreen(
     val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
     val category by viewModel.category.collectAsStateWithLifecycle()
-    val sort by viewModel.sort.collectAsStateWithLifecycle()
     val center by viewModel.center.collectAsStateWithLifecycle()
     val places by viewModel.places.collectAsStateWithLifecycle()
     val selectedPlace by viewModel.selectedPlace.collectAsStateWithLifecycle()
@@ -217,13 +195,9 @@ fun NearbyScreen(
         state = rememberThreeStepSheetState(SheetStep.Half),
         sheetContent = {
             NearbySheet(
-                isLoggedIn = isLoggedIn,
                 category = category,
-                sort = sort,
                 places = places,
                 onCategoryChange = viewModel::onCategoryChange,
-                onSortChange = viewModel::onSortChange,
-                onLoginClick = onLoginClick,
                 onRetry = viewModel::load,
                 onPlaceClick = viewModel::select,
             )
@@ -277,16 +251,12 @@ fun NearbyScreen(
     }
 }
 
-/** 추천 시트: 카테고리 4종, 정렬, 비로그인 배너(S-06-B1), 목록(로딩, 비어 있음, 오류 상태 포함) */
+/** 추천 시트: 카테고리 4종, 거리순 목록(로딩, 비어 있음, 오류 상태 포함). 추천순은 범위에서 제외(#28) */
 @Composable
 private fun NearbySheet(
-    isLoggedIn: Boolean,
     category: PlaceCategory,
-    sort: NearbySort,
     places: UiState<List<Place>>,
     onCategoryChange: (PlaceCategory) -> Unit,
-    onSortChange: (NearbySort) -> Unit,
-    onLoginClick: () -> Unit,
     onRetry: () -> Unit,
     onPlaceClick: (Place) -> Unit,
 ) {
@@ -297,12 +267,6 @@ private fun NearbySheet(
         Text("주변 추천 · 반경 ${PlaceLimits.NEARBY_RADIUS_METERS}m", style = MaterialTheme.typography.titleMedium)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PlaceCategory.entries.forEach { c -> BloomChip(c.label, selected = c == category, onClick = { onCategoryChange(c) }) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NearbySort.entries.forEach { s -> BloomChip(s.label, selected = s == sort, onClick = { onSortChange(s) }) }
-        }
-        if (!isLoggedIn) {
-            NoticeBanner("로그인하면 맞춤 추천순을 볼 수 있어요", actionLabel = "로그인", onAction = onLoginClick)
         }
         when (places) {
             UiState.Loading -> SkeletonList(rows = 4, rowHeight = 48.dp)
