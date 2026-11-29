@@ -15,11 +15,6 @@ enum class PlaceCategory(val label: String) {
     CULTURE("문화시설"),
 }
 
-enum class NearbySort(val label: String) {
-    RECOMMENDED("추천순"),
-    DISTANCE("거리순"),
-}
-
 /**
  * 장소. 카카오 응답 중 저장 가능한 값은 장소 ID 하나뿐이다(NFR-11).
  * 나머지 필드는 화면 표시용으로만 메모리에 들고 있는다.
@@ -34,7 +29,6 @@ data class Place(
     val placeUrl: String? = null,
     val distanceMeters: Int? = null,
     val walkMinutes: Int? = null,
-    val recommendReason: String? = null,
 )
 
 object PlaceLimits {

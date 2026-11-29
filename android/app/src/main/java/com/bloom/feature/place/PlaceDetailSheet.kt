@@ -12,13 +12,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -31,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.bloom.core.designsystem.UiState
 import com.bloom.core.designsystem.component.BannerTone
@@ -125,8 +122,6 @@ private fun PlaceContent(place: Place, onDirections: (Place) -> Unit, onSave: (P
         place.walkMinutes?.let { "도보 ${it}분" },
     ).joinToString(" · ")
     if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = BloomTheme.colors.textSecondary)
-    // 추천 이유가 장소 데이터에 있을 때만 표시(추천 기준 · 이유 생성 방식은 #28 에서 결정)
-    place.recommendReason?.let { RecommendReasonChip(it) }
     Text("주소  ${place.address}", style = MaterialTheme.typography.bodyMedium)
     place.phone?.let { Text("전화  $it", style = MaterialTheme.typography.bodyMedium) }
     place.placeUrl?.let { url ->
@@ -137,22 +132,6 @@ private fun PlaceContent(place: Place, onDirections: (Place) -> Unit, onSave: (P
         // '길찾기'(212dp)를 '저장'(100dp)보다 크게 — 5.2 피츠의 법칙
         BloomPrimaryButton("길찾기", onClick = { onDirections(place) }, modifier = Modifier.width(212.dp))
         BloomSecondaryButton("☆ 저장", onClick = { onSave(place) }, modifier = Modifier.width(100.dp))
-    }
-}
-
-/** 추천 근거 칩. 누르는 기능이 없는 표시용이라 버튼이 아닌 글자 칸 */
-@Composable
-private fun RecommendReasonChip(reason: String) {
-    Surface(
-        shape = RoundedCornerShape(BloomDimens.ChipRadius),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier.semantics { contentDescription = "추천 이유: $reason" },
-    ) {
-        Text(
-            "추천 · $reason",
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
     }
 }
 

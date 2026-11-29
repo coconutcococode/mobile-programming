@@ -4,7 +4,6 @@ import com.bloom.core.designsystem.UiState
 import com.bloom.core.location.LocationTracker
 import com.bloom.core.model.LatLng
 import com.bloom.core.model.LocationFix
-import com.bloom.core.model.NearbySort
 import com.bloom.core.model.Place
 import com.bloom.core.model.PlaceCategory
 import com.bloom.core.model.PlaceLimits
@@ -136,7 +135,7 @@ class SearchViewModelTest {
             return Result.success(listOf(SamplePlaces.School))
         }
         override suspend fun getPlace(placeId: String): Result<Place> = Result.success(SamplePlaces.School)
-        override suspend fun nearby(center: LatLng, category: PlaceCategory, sort: NearbySort): Result<List<Place>> =
+        override suspend fun nearby(center: LatLng, category: PlaceCategory): Result<List<Place>> =
             Result.success(emptyList())
     }
 

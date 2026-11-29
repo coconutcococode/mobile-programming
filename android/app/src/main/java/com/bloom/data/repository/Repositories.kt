@@ -7,7 +7,6 @@ import com.bloom.core.model.Favorite
 import com.bloom.core.model.GuideSession
 import com.bloom.core.model.LatLng
 import com.bloom.core.model.LocationFix
-import com.bloom.core.model.NearbySort
 import com.bloom.core.model.Place
 import com.bloom.core.model.PlaceCategory
 import com.bloom.core.model.RouteCandidate
@@ -29,7 +28,7 @@ interface PlaceRepository {
     suspend fun getPlace(placeId: String): Result<Place>
 
     /** 주변 장소(S-06). 반경 500m, 최대 10개. */
-    suspend fun nearby(center: LatLng, category: PlaceCategory, sort: NearbySort): Result<List<Place>>
+    suspend fun nearby(center: LatLng, category: PlaceCategory): Result<List<Place>>
 }
 
 interface RouteRepository {
