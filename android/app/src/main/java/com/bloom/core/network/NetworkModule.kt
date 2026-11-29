@@ -39,6 +39,9 @@ class AuthInterceptor(private val tokenProvider: AuthTokenProvider) : Intercepto
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
 
+    /** 서버 요청 1회의 최대 대기 시간(초, NFR-06) */
+    const val SERVER_TIMEOUT_SECONDS = 3L
+
     @Provides
     @Singleton
     fun provideJson(): Json = Json {
@@ -57,8 +60,9 @@ object NetworkModule {
                     addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
                 }
             }
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
+            // NFR-06: 서버 응답이 3초를 넘으면 실패로 보고 화면의 대체 동작(다시 시도, 카카오맵 연결 등)으로 전환.
+            // callTimeout 은 연결부터 응답 본문을 다 받을 때까지 전체 시간 제한
+            .callTimeout(SERVER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
 
     @Provides
