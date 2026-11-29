@@ -158,7 +158,8 @@ class FavoritesViewModel internal constructor(
 
 /**
  * S-07 즐겨찾기. 로그인 사용자 전용(비로그인 = S-07-6).
- * TODO(트랙 A): 별칭 수정(S-07-D1)·삭제 확인(S-07-D2), 동기화 상태·대기 배지(S-07-5), 재검색 결과 불일치(S-07-4), 로딩 스켈레톤.
+ * 별칭 수정(S-07-D1), 삭제 확인(S-07-D2), 동기화 대기 배지(S-07-5), 로딩 스켈레톤(S-07-2).
+ * TODO: 재검색 결과 불일치(S-07-4)는 #14 이후
  */
 @Composable
 fun FavoritesScreen(

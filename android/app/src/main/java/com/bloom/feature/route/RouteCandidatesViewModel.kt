@@ -80,7 +80,6 @@ class RouteCandidatesViewModel internal constructor(
             candidates.value = UiState.Loading
             searchedOrigin = null
             searchedDestination = null
-            // TODO(트랙 A): 위치 권한 흐름(S-01-D1 → 거절 시 S-08-P1). 지금은 권한이 없으면 서울시청 기준.
             // 출발지는 항상 현재 위치(NFR-08). 권한이 없으면 검색 대신 권한 요청, 위치를 못 받으면 오류(다시 시도)
             if (!locationTracker.hasPreciseLocationPermission()) {
                 _needsPermission.value = true

@@ -31,10 +31,10 @@ internal object BloomPalette {
     val DarkPrimary = Color(0xFF9CC3EC)       // 다크에서는 밝은 하늘 버튼 + 어두운 글자
     val DarkTextError = Color(0xFFFF9B85)
 
-    // 설계서에 값이 없는 다크 보조색 — 임시값, 디자인 확정 시 교체
-    val DarkSkeleton = Color(0xFF26323F)
-    val DarkWarningBackground = Color(0xFF3A2622)
-    val DarkSelectedBackground = Color(0xFF243447)
+    // 설계서에 값이 없던 다크 보조색. Figma '08 다크 모드' 화면 기준으로 확정(근거는 각 값 옆)
+    val DarkSkeleton = Color(0xFF2C3A4A)      // Figma 다크 화면에 스켈레톤 없음 → 같은 화면의 카드 테두리, 구분선 색
+    val DarkWarningBackground = Color(0xFF3A2622) // Figma 다크 화면에 없음, 오류 글자 6.9:1, 경고 아이콘 4.7:1 명암비 확인 후 유지
+    val DarkSelectedBackground = Color(0xFF22344A) // Figma 다크 화면의 하단 탭 선택 표시, 단계 트랙 바탕 색
 }
 
 /** Material ColorScheme 에 없는 Bloom 전용 의미 색. */

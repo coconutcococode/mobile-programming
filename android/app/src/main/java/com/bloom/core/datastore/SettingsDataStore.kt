@@ -76,7 +76,6 @@ class SettingsDataStore @Inject constructor(
             store.edit(block)
             true
         } catch (_: IOException) {
-            // TODO: 저장 실패 안내가 필요해지면 여기서 결과를 돌려준다.
             false
         }
 
