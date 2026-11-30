@@ -98,7 +98,7 @@ fun RouteCandidate.toGuideSteps(): List<GuideStep> {
                 add(
                     GuideStepType.WAIT_BOARDING,
                     if (transfersFromSubway) "${seg.label} 갈아타기" else "${seg.startName}에서 ${seg.label} 승차",
-                    "${seg.endName} 방면",
+                    seg.directionText,
                     seg,
                 )
                 add(GuideStepType.RIDING, "${seg.label} 이동 중", "${seg.stopCount}개 ${if (isSubway) "역" else "정류장"} · ${seg.durationMinutes}분", seg)
@@ -127,6 +127,9 @@ private fun List<Segment>.mergeConsecutiveWalks(): List<Segment> = fold(mutableL
         merged[merged.lastIndex] = last.copy(
             durationMinutes = last.durationMinutes + seg.durationMinutes,
             endName = seg.endName,
+            // 경로선을 비워도 걷기 목표(끝점)는 남긴다
+            startLocation = last.boardingPoint,
+            endLocation = seg.alightingPoint,
             distanceMeters = last.distanceMeters + seg.distanceMeters,
             path = when {
                 // 한쪽이라도 경로선이 없으면 비운다. 일부만 남기면 엔진이 그걸 전체 경로로 믿고 경로 이탈을 잘못 판단한다

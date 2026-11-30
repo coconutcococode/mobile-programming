@@ -88,4 +88,38 @@ class RouteAndGuideTest {
         repo.end()
         assertNull(repo.session.value)
     }
+
+    @Test
+    fun `승차 대기의 방면은 서버가 준 방면을 쓰고, 없으면 도착 정류장 이름으로 대신한다`() {
+        fun boardingDetail(seg: Segment) = candidate("r", 10, 0, 0, listOf(seg)).toGuideSteps()
+            .first { it.type == GuideStepType.WAIT_BOARDING }.detail
+        val subway = Segment(TransitMode.SUBWAY, 6, "2호선", "이대역", "홍대입구역", stopCount = 2)
+        assertEquals("신촌 방면", boardingDetail(subway.copy(directionLabel = "신촌")))
+        assertEquals("신촌 방면", boardingDetail(subway.copy(directionLabel = "신촌 방면")))
+        assertEquals("홍대입구역 방면", boardingDetail(subway))
+    }
+
+    @Test
+    fun `승하차 지점은 구간 좌표를 먼저 쓰고, 없으면 경로선 첫·끝 점을 쓴다`() {
+        val a = LatLng(37.0, 127.0)
+        val b = LatLng(37.1, 127.1)
+        val c = LatLng(37.2, 127.2)
+        val bus = Segment(TransitMode.BUS, 5, "7016", "A", "B", stopCount = 3, path = listOf(a, b))
+        assertEquals(a, bus.boardingPoint)
+        assertEquals(b, bus.alightingPoint)
+        assertEquals(c, bus.copy(startLocation = c).boardingPoint)
+        assertEquals(c, bus.copy(path = emptyList(), endLocation = c).alightingPoint)
+        assertNull(bus.copy(path = emptyList()).boardingPoint)
+    }
+
+    @Test
+    fun `연속 도보를 합치면서 경로선을 비워도 걷기 목표 지점은 남긴다`() {
+        val a = LatLng(37.0, 127.0)
+        val b = LatLng(37.1, 127.1)
+        val first = Segment(TransitMode.WALK, 3, "도보", "", "중간", distanceMeters = 200)
+        val second = Segment(TransitMode.WALK, 3, "도보", "", "역", distanceMeters = 200, path = listOf(a, b))
+        val walkStep = candidate("r", 6, 0, 400, listOf(first, second)).toGuideSteps().first()
+        assertTrue(walkStep.segment!!.path.isEmpty())
+        assertEquals(b, walkStep.segment!!.alightingPoint)
+    }
 }
