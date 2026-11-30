@@ -1,26 +1,30 @@
 import 'reflect-metadata';
 import 'dotenv/config';
-import { Controller, Get, Module } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
+import { Module } from '@nestjs/common';
+import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-
-@Controller('health')
-class HealthController {
-  @Get()
-  check() {
-    return { status: 'ok' };
-  }
-}
+import { ApiExceptionFilter } from './common/http/api-exception.filter';
+import { ApiResponseInterceptor } from './common/http/api-response.interceptor';
+import { setApiResponseHeaders } from './common/http/api-response';
+import { HealthController } from './health.controller';
 
 @Module({ controllers: [HealthController] })
 class AppModule {}
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  app.setGlobalPrefix('v1');
+  app.setGlobalPrefix('gmp/v1');
+  app.use(setApiResponseHeaders);
+  app.useGlobalInterceptors(new ApiResponseInterceptor());
+  app.useGlobalFilters(new ApiExceptionFilter(app.get(HttpAdapterHost)));
 
-  const config = new DocumentBuilder().setTitle('Bloom API').setVersion('1').build();
-  SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, config));
+  const config = new DocumentBuilder()
+    .setTitle('Bloom API')
+    .setDescription('Bloom Android 앱과 서버의 API 명세')
+    .setVersion('1')
+    .build();
+  const document = SwaggerModule.createDocument(app, config);
+  SwaggerModule.setup('docs', app, document);
 
   await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
 }
