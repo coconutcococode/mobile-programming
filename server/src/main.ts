@@ -7,8 +7,9 @@ import { ApiExceptionFilter } from './common/http/api-exception.filter';
 import { ApiResponseInterceptor } from './common/http/api-response.interceptor';
 import { setApiResponseHeaders } from './common/http/api-response';
 import { HealthController } from './health.controller';
+import { PlacesModule } from './places/places.module';
 
-@Module({ controllers: [HealthController] })
+@Module({ imports: [PlacesModule], controllers: [HealthController] })
 class AppModule {}
 
 async function bootstrap() {
