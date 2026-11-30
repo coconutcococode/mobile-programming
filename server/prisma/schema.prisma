@@ -1,13 +1,134 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = "js"
 }
 
 datasource db {
   provider = "mysql"
+}
+
+// 좌표, 정차 순번, 코드값 범위의 CHECK는 초기 MySQL 마이그레이션 SQL에서 적용한다.
+// 외부 식별자는 선행 0을 보존한다. 첫 마이그레이션에서 식별자 열의 utf8mb4_0900_bin 비교를 적용한다.
+model BusRoute {
+  routeId     String  @id @map("route_id") @db.VarChar(64)
+  routeNumber String  @map("route_number") @db.VarChar(32)
+  routeType   String? @map("route_type") @db.VarChar(32)
+
+  stops BusRouteStop[]
+
+  @@index([routeNumber], map: "idx_bus_routes_number")
+  @@map("bus_routes")
+}
+
+model BusStop {
+  stopId         String  @id @map("stop_id") @db.VarChar(64)
+  arsId          String? @map("ars_id") @db.VarChar(32)
+  name           String  @db.VarChar(128)
+  normalizedName String  @map("normalized_name") @db.VarChar(128)
+  /// 공공 정류소의 WGS84 위도. 범위는 -90~90도다.
+  latitude       Float   @db.Double
+  /// 공공 정류소의 WGS84 경도. 범위는 -180~180도다.
+  longitude      Float   @db.Double
+
+  routes BusRouteStop[]
+
+  @@index([normalizedName], map: "idx_bus_stops_normalized_name")
+  @@map("bus_stops")
+}
+
+model BusRouteStop {
+  routeId       String  @map("route_id") @db.VarChar(64)
+  /// 노선의 정차 순번. 1부터 시작하며 순환 노선의 반복 정차를 구분한다.
+  stopSequence  Int     @map("stop_sequence") @db.UnsignedInt
+  stopId        String  @map("stop_id") @db.VarChar(64)
+  directionCode String? @map("direction_code") @db.VarChar(32)
+
+  route BusRoute @relation(fields: [routeId], references: [routeId], onDelete: Restrict, onUpdate: Restrict, map: "fk_bus_route_stops_route")
+  stop  BusStop  @relation(fields: [stopId], references: [stopId], onDelete: Restrict, onUpdate: Restrict, map: "fk_bus_route_stops_stop")
+
+  @@id([routeId, stopSequence])
+  @@index([stopId, routeId], map: "idx_bus_route_stops_stop_route")
+  @@map("bus_route_stops")
+}
+
+model SubwayStation {
+  lineId            String  @map("line_id") @db.VarChar(32)
+  stationId         String  @map("station_id") @db.VarChar(64)
+  name              String  @db.VarChar(128)
+  normalizedName    String  @map("normalized_name") @db.VarChar(128)
+  apiStationName    String? @map("api_station_name") @db.VarChar(128)
+  realtimeStationId String? @map("realtime_station_id") @db.VarChar(64)
+  /// 공공 역 시설 좌표. 확보한 경우 위도와 경도를 함께 저장한다.
+  latitude          Float?  @db.Double
+  longitude         Float?  @db.Double
+
+  patternStops        SubwayPatternStop[]
+  terminatingPatterns SubwayPattern[]     @relation("SubwayTerminal")
+
+  @@id([lineId, stationId])
+  @@index([normalizedName, lineId], map: "idx_subway_stations_name_line")
+  @@map("subway_stations")
+}
+
+model SubwayPattern {
+  lineId            String  @map("line_id") @db.VarChar(32)
+  patternId         String  @map("pattern_id") @db.VarChar(96)
+  /// UP, DOWN, INNER, OUTER 중 하나다.
+  direction         String  @db.VarChar(8)
+  /// LOCAL, EXPRESS 중 하나다.
+  serviceKind       String  @map("service_kind") @db.VarChar(8)
+  headsign          String? @db.VarChar(128)
+  terminalStationId String? @map("terminal_station_id") @db.VarChar(64)
+
+  terminalStation SubwayStation?      @relation("SubwayTerminal", fields: [lineId, terminalStationId], references: [lineId, stationId], onDelete: Restrict, onUpdate: Restrict, map: "fk_subway_patterns_terminal")
+  stops           SubwayPatternStop[]
+
+  @@id([lineId, patternId])
+  @@index([lineId, terminalStationId], map: "idx_subway_patterns_terminal")
+  @@map("subway_patterns")
+}
+
+model SubwayPatternStop {
+  lineId       String @map("line_id") @db.VarChar(32)
+  patternId    String @map("pattern_id") @db.VarChar(96)
+  /// 운행 패턴에서의 정차 순번. 1부터 시작한다.
+  stopSequence Int    @map("stop_sequence") @db.UnsignedInt
+  stationId    String @map("station_id") @db.VarChar(64)
+
+  pattern    SubwayPattern     @relation(fields: [lineId, patternId], references: [lineId, patternId], onDelete: Restrict, onUpdate: Restrict, map: "fk_subway_pattern_stops_pattern")
+  station    SubwayStation     @relation(fields: [lineId, stationId], references: [lineId, stationId], onDelete: Restrict, onUpdate: Restrict, map: "fk_subway_pattern_stops_station")
+  departures SubwayDeparture[]
+
+  @@id([lineId, patternId, stopSequence])
+  @@unique([lineId, patternId, stationId], map: "uq_subway_pattern_stops_station")
+  @@index([lineId, stationId], map: "idx_subway_pattern_stops_station")
+  @@map("subway_pattern_stops")
+}
+
+model SubwayDeparture {
+  lineId           String @map("line_id") @db.VarChar(32)
+  patternId        String @map("pattern_id") @db.VarChar(96)
+  stopSequence     Int    @map("stop_sequence") @db.UnsignedInt
+  /// WEEKDAY, SATURDAY, HOLIDAY 중 하나다.
+  dayType          String @map("day_type") @db.VarChar(12)
+  /// 서울 기준 운행일 0시부터의 초(0~172799). 심야 열차는 86400 이상이다.
+  departureSeconds Int    @map("departure_seconds") @db.UnsignedInt
+
+  patternStop SubwayPatternStop @relation(fields: [lineId, patternId, stopSequence], references: [lineId, patternId, stopSequence], onDelete: Restrict, onUpdate: Restrict, map: "fk_subway_departures_pattern_stop")
+
+  @@id([lineId, patternId, stopSequence, dayType, departureSeconds])
+  @@map("subway_departures")
+}
+
+model PublicDatasetImport {
+  /// BUS_REFERENCE, SUBWAY_REFERENCE, SUBWAY_TIMETABLE의 최근 성공 스냅샷만 기록한다.
+  dataset       String   @id @db.VarChar(32)
+  sourceVersion String?  @map("source_version") @db.VarChar(128)
+  /// UTC 기준 적재 완료 시각이다.
+  loadedAt      DateTime @map("loaded_at") @db.DateTime(3)
+  rowCount      Int      @map("row_count") @db.UnsignedInt
+
+  @@map("public_dataset_imports")
 }
