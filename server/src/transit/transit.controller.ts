@@ -3,6 +3,8 @@ import { ApiBody, ApiExtraModels, ApiOkResponse, ApiOperation, ApiResponse, ApiT
 import { ApiErrorResponse, apiResponseHeaders } from '../common/http/api-response';
 import { parseArrivalTarget } from './arrival-target';
 import { ArrivalResponse, BusArrivalTarget, SubwayArrivalTarget } from './transit.dto';
+import { parseTimetableRequest } from './timetable-request';
+import { SubwayTimetableRequest, SubwayTimetableResponse } from './timetable.dto';
 import { TransitService } from './transit.service';
 
 const errors = { type: ApiErrorResponse, headers: apiResponseHeaders };
@@ -32,5 +34,16 @@ export class TransitController {
   @ApiResponse({ status: HttpStatus.GATEWAY_TIMEOUT, description: '서울시 API 응답 시간 초과', ...errors })
   arrivals(@Body() body: unknown, @Query() query: Record<string, unknown>) {
     return this.transit.arrivals(parseArrivalTarget(body, query));
+  }
+
+  @Post('subway/timetables')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'T02 지하철 시간표 조회', description: '승차역·운행 패턴별 예정 출발 시각을 운행일 기준으로 반환합니다.' })
+  @ApiBody({ type: SubwayTimetableRequest })
+  @ApiOkResponse({ type: SubwayTimetableResponse, headers: apiResponseHeaders })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: '운행일 또는 조회 대상 입력 오류', ...errors })
+  @ApiResponse({ status: HttpStatus.SERVICE_UNAVAILABLE, description: '시간표 로드 또는 조회 실패', ...errors })
+  timetables(@Body() body: unknown, @Query() query: Record<string, unknown>) {
+    return this.transit.timetables(parseTimetableRequest(body, query));
   }
 }

@@ -2,6 +2,8 @@ import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 import { HttpStatus, Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ApiHttpException } from '../common/http/api-exception.filter';
 import { PrismaClient } from '../generated/prisma/client';
+import type { TimetableDayType } from './timetable-service-day';
+import type { TimetableSubwayTarget } from './timetable.dto';
 import type { BusArrivalTarget, SubwayArrivalTarget } from './transit.dto';
 
 const directions: Readonly<Record<string, string | undefined>> = { UP: '상행', DOWN: '하행', INNER: '내선', OUTER: '외선' };
@@ -95,16 +97,48 @@ export class TransitReferenceService implements OnModuleDestroy {
     });
   }
 
+  async timetables(targets: TimetableSubwayTarget[], dayType: TimetableDayType) {
+    return this.query(async (db) => {
+      const [snapshot, stops] = await db.$transaction([
+        db.publicDatasetImport.findUnique({
+          where: { dataset: 'SUBWAY_TIMETABLE' },
+          select: { loadedAt: true, rowCount: true },
+        }),
+        db.subwayPatternStop.findMany({
+          where: {
+            OR: targets.map(({ lineId, patternId, stationId, stopSequence }) => ({
+              lineId, patternId, stationId,
+              ...(stopSequence !== undefined ? { stopSequence } : {}),
+            })),
+          },
+          select: {
+            lineId: true, patternId: true, stationId: true, stopSequence: true,
+            departures: {
+              where: { dayType },
+              orderBy: { departureSeconds: 'asc' },
+              select: { departureSeconds: true },
+            },
+          },
+        }),
+      ], { isolationLevel: 'RepeatableRead' });
+      if (!snapshot?.rowCount) throw new Error('Subway timetable snapshot unavailable');
+      return { stops, updatedAt: snapshot.loadedAt.toISOString() };
+    }, '시간표를 불러올 수 없습니다.');
+  }
+
   private async requireSnapshot(db: PrismaClient, dataset: 'BUS_REFERENCE' | 'SUBWAY_REFERENCE') {
     const snapshot = await db.publicDatasetImport.findUnique({ where: { dataset }, select: { rowCount: true } });
     if (!snapshot?.rowCount) throw new Error('Transit reference snapshot unavailable');
   }
 
-  private async query<T>(work: (db: PrismaClient) => Promise<T>): Promise<T> {
+  private async query<T>(
+    work: (db: PrismaClient) => Promise<T>,
+    unavailableMessage = '대중교통 기준정보를 불러올 수 없습니다.',
+  ): Promise<T> {
     try {
       if (!this.client) {
         const url = new URL(process.env.DATABASE_URL ?? '');
-        for (const [name, value] of Object.entries({ connectTimeout: '1200', acquireTimeout: '1800', queryTimeout: '1800' })) {
+        for (const [name, value] of Object.entries({ connectTimeout: '1200', acquireTimeout: '1800' })) {
           if (!url.searchParams.has(name)) url.searchParams.set(name, value);
         }
         this.client = new PrismaClient({ adapter: new PrismaMariaDb(url.toString()) });
@@ -112,7 +146,7 @@ export class TransitReferenceService implements OnModuleDestroy {
       return await work(this.client);
     } catch {
       throw new ApiHttpException(HttpStatus.SERVICE_UNAVAILABLE, {
-        code: 'SERVICE_UNAVAILABLE', message: '대중교통 기준정보를 불러올 수 없습니다.',
+        code: 'SERVICE_UNAVAILABLE', message: unavailableMessage,
       });
     }
   }

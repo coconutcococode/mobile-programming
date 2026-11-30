@@ -3,8 +3,7 @@ import { ApiHttpException } from '../common/http/api-exception.filter';
 import type { ApiFieldError } from '../common/http/api-response';
 import type { ArrivalTarget } from './transit.dto';
 
-function readId(body: Record<string, unknown>, field: string, limit: number, errors: ApiFieldError[]): string {
-  const value = body[field];
+export function readTransitId(value: unknown, field: string, limit: number, errors: ApiFieldError[]): string {
   if (typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= limit && !/\p{Cc}/u.test(value)) {
     return value;
   }
@@ -44,8 +43,8 @@ export function parseArrivalTarget(value: unknown, query: Record<string, unknown
   }
 
   if (mode === 'BUS') {
-    const routeId = readId(body, 'routeId', 64, fieldErrors);
-    const stopId = readId(body, 'stopId', 64, fieldErrors);
+    const routeId = readTransitId(body.routeId, 'routeId', 64, fieldErrors);
+    const stopId = readTransitId(body.stopId, 'stopId', 64, fieldErrors);
     const { stopSequence } = body;
     if (typeof stopSequence !== 'number' || !Number.isInteger(stopSequence) || stopSequence < 1 || stopSequence > 4294967295) {
       fieldErrors.push({
@@ -59,9 +58,9 @@ export function parseArrivalTarget(value: unknown, query: Record<string, unknown
     return { mode, routeId, stopId, stopSequence };
   }
 
-  const lineId = readId(body, 'lineId', 32, fieldErrors);
-  const stationId = readId(body, 'stationId', 64, fieldErrors);
-  const patternId = readId(body, 'patternId', 96, fieldErrors);
+  const lineId = readTransitId(body.lineId, 'lineId', 32, fieldErrors);
+  const stationId = readTransitId(body.stationId, 'stationId', 64, fieldErrors);
+  const patternId = readTransitId(body.patternId, 'patternId', 96, fieldErrors);
   if (fieldErrors.length) throw invalid();
   return { mode, lineId, stationId, patternId };
 }
