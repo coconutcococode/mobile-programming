@@ -8,8 +8,9 @@ import { ApiResponseInterceptor } from './common/http/api-response.interceptor';
 import { setApiResponseHeaders } from './common/http/api-response';
 import { HealthController } from './health.controller';
 import { PlacesModule } from './places/places.module';
+import { TransitModule } from './transit/transit.module';
 
-@Module({ imports: [PlacesModule], controllers: [HealthController] })
+@Module({ imports: [PlacesModule, TransitModule], controllers: [HealthController] })
 class AppModule {}
 
 async function bootstrap() {

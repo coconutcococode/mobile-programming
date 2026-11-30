@@ -1,0 +1,117 @@
+import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import { HttpStatus, Injectable, OnModuleDestroy } from '@nestjs/common';
+import { ApiHttpException } from '../common/http/api-exception.filter';
+import { PrismaClient } from '../generated/prisma/client';
+import type { BusArrivalTarget, SubwayArrivalTarget } from './transit.dto';
+
+const directions: Readonly<Record<string, string | undefined>> = { UP: '상행', DOWN: '하행', INNER: '내선', OUTER: '외선' };
+const serviceKinds: Readonly<Record<string, string | undefined>> = { LOCAL: '일반', EXPRESS: '급행' };
+
+export type SubwayReference =
+  | { status: 'UNSUPPORTED_AREA' | 'MATCH_FAILED' }
+  | {
+      status: 'MATCHED';
+      stationName: string;
+      stationId: string;
+      direction: string;
+      serviceKind: string;
+      terminalId: string | null;
+      terminalName: string | null;
+    };
+
+@Injectable()
+export class TransitReferenceService implements OnModuleDestroy {
+  private client?: PrismaClient;
+
+  async onModuleDestroy() {
+    await this.client?.$disconnect();
+  }
+
+  async bus({ routeId, stopId, stopSequence }: BusArrivalTarget): Promise<boolean> {
+    return this.query(async (db) => {
+      const reference = await db.busRouteStop.findUnique({
+        where: { routeId_stopSequence: { routeId, stopSequence } },
+        select: { routeId: true, stopId: true },
+      });
+      if (reference) return reference.routeId === routeId && reference.stopId === stopId;
+      await this.requireSnapshot(db, 'BUS_REFERENCE');
+      return false;
+    });
+  }
+
+  async subway({ lineId, stationId, patternId }: SubwayArrivalTarget): Promise<SubwayReference> {
+    return this.query(async (db) => {
+      const reference = await db.subwayPatternStop.findUnique({
+        where: { lineId_patternId_stationId: { lineId, patternId, stationId } },
+        select: {
+          lineId: true, stationId: true, patternId: true,
+          station: { select: { apiStationName: true, realtimeStationId: true } },
+          pattern: {
+            select: {
+              direction: true, serviceKind: true, terminalStationId: true,
+              terminalStation: { select: { realtimeStationId: true, apiStationName: true, name: true } },
+            },
+          },
+        },
+      });
+      if (!reference) {
+        await this.requireSnapshot(db, 'SUBWAY_REFERENCE');
+        return { status: 'MATCH_FAILED' };
+      }
+      if (reference.lineId !== lineId || reference.stationId !== stationId || reference.patternId !== patternId) {
+        return { status: 'MATCH_FAILED' };
+      }
+
+      const { pattern, station } = reference;
+      const direction = directions[pattern.direction];
+      const serviceKind = serviceKinds[pattern.serviceKind];
+      const terminalId = pattern.terminalStation?.realtimeStationId || null;
+      const terminalName = pattern.terminalStation?.apiStationName || pattern.terminalStation?.name || null;
+      if (!station.apiStationName && !station.realtimeStationId) {
+        return { status: 'UNSUPPORTED_AREA' };
+      }
+      if (!station.apiStationName || !station.realtimeStationId || !direction || !serviceKind ||
+          (pattern.terminalStationId && !terminalId && !terminalName) ||
+          (!pattern.terminalStationId && (pattern.direction !== 'INNER' && pattern.direction !== 'OUTER'))) {
+        return { status: 'MATCH_FAILED' };
+      }
+
+      const candidates = await db.subwayPatternStop.count({
+        where: {
+          lineId, stationId,
+          pattern: { direction: pattern.direction, serviceKind: pattern.serviceKind, terminalStationId: pattern.terminalStationId },
+        },
+      });
+      if (candidates !== 1) return { status: 'MATCH_FAILED' };
+
+      return {
+        status: 'MATCHED',
+        stationName: station.apiStationName,
+        stationId: station.realtimeStationId,
+        direction, serviceKind, terminalId, terminalName,
+      };
+    });
+  }
+
+  private async requireSnapshot(db: PrismaClient, dataset: 'BUS_REFERENCE' | 'SUBWAY_REFERENCE') {
+    const snapshot = await db.publicDatasetImport.findUnique({ where: { dataset }, select: { rowCount: true } });
+    if (!snapshot?.rowCount) throw new Error('Transit reference snapshot unavailable');
+  }
+
+  private async query<T>(work: (db: PrismaClient) => Promise<T>): Promise<T> {
+    try {
+      if (!this.client) {
+        const url = new URL(process.env.DATABASE_URL ?? '');
+        for (const [name, value] of Object.entries({ connectTimeout: '1200', acquireTimeout: '1800', queryTimeout: '1800' })) {
+          if (!url.searchParams.has(name)) url.searchParams.set(name, value);
+        }
+        this.client = new PrismaClient({ adapter: new PrismaMariaDb(url.toString()) });
+      }
+      return await work(this.client);
+    } catch {
+      throw new ApiHttpException(HttpStatus.SERVICE_UNAVAILABLE, {
+        code: 'SERVICE_UNAVAILABLE', message: '대중교통 기준정보를 불러올 수 없습니다.',
+      });
+    }
+  }
+}
