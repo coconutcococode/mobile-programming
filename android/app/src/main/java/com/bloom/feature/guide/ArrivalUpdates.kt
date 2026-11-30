@@ -208,7 +208,8 @@ internal class ArrivalPolling(
                 null -> {
                     failures++
                     if (failures >= GuideThresholds.ARRIVAL_MAX_FAILURES) {
-                        val next = timetableTarget?.let {
+                        // 실시간이 실패했을 때만 시간표로 다음 열차를 찾는다. 시간표만 쓰는 구간은 방금 시간표가 실패했으므로 다시 묻지 않는다
+                        val next = timetableTarget?.takeIf { realtime }?.let {
                             withTimeoutOrNull(GuideThresholds.ARRIVAL_TIMEOUT_MILLIS) { nextDepartures(it) } as? Timetable.Departures
                         }
                         set(ArrivalState.Failed(failures, next?.upcoming?.firstOrNull()?.let(::toNextDeparture)))

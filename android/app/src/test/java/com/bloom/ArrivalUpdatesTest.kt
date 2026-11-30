@@ -400,12 +400,12 @@ class ArrivalUpdatesTest {
     }
 
     @Test
-    fun `시간표 요청 자체가 실패하면 미제공이 아니라 실패로 세고 다시 시도한다`() = runTest {
+    fun `시간표 요청 자체가 실패하면 미제공이 아니라 실패로 세고 30초마다 한 번씩 다시 시도한다`() = runTest {
         val h = Harness(this, mutableListOf())
         h.targets.value = ArrivalQuery(subwayWith(TransitMatchStatus.UNSUPPORTED_AREA), 1)
         advanceTimeBy(60_001)
         assertEquals(ArrivalState.Failed(3), h.current)
-        assertEquals(3 + 1, h.timetableCalls) // 조회 3번 + 오류 카드용 다음 열차 1번
+        assertEquals("방금 실패한 시간표를 같은 주기에 다시 묻지 않는다", 3, h.timetableCalls)
     }
 
     @Test
