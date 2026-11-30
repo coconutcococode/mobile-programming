@@ -22,9 +22,20 @@ data class GuideStep(
  */
 enum class ArrivalStatus { REALTIME, TIMETABLE, NO_ARRIVALS, UNSUPPORTED_AREA, MATCH_FAILED }
 
+/** 도착 정보의 제공처(노션 API 리스트의 ArrivalSource). 카드 제목("실시간"/"시간표 기준")과 출처 표시(NFR-12)를 정한다. */
+enum class ArrivalSource {
+    SEOUL_BUS,
+    SEOUL_SUBWAY,
+    PUBLIC_SUBWAY_TIMETABLE,
+    ;
+
+    val isTimetable: Boolean get() = this == PUBLIC_SUBWAY_TIMETABLE
+}
+
 /**
  * 승차 전 도착 정보(FR-03). 항상 기준 시각과 함께 표시한다(NFR-03).
  * [ArrivalStatus.NO_ARRIVALS] 면 [firstMinutes], [secondMinutes] 가 null 이다.
+ * 시간표에서 만든 값이면 [source] 가 [ArrivalSource.PUBLIC_SUBWAY_TIMETABLE] 이다(도착 예정 없음 포함).
  */
 data class ArrivalInfo(
     val routeLabel: String,
@@ -32,6 +43,7 @@ data class ArrivalInfo(
     val secondMinutes: Int?,
     val baseTime: LocalTime,
     val status: ArrivalStatus,
+    val source: ArrivalSource,
 )
 
 /** 안내 화면의 실시간 도착 카드(S-04)와 잠금화면 알림 한 줄(S-05)이 보여 줄 상태. UI 설계서 4.2 S-04-1~5 */

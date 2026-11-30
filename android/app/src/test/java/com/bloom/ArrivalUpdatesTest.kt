@@ -1,6 +1,7 @@
 package com.bloom
 
 import com.bloom.core.model.ArrivalInfo
+import com.bloom.core.model.ArrivalSource
 import com.bloom.core.model.ArrivalState
 import com.bloom.core.model.ArrivalStatus
 import com.bloom.core.model.ArrivalTarget
@@ -52,7 +53,7 @@ class ArrivalUpdatesTest {
     private val subway = Segment(TransitMode.SUBWAY, 6, "2호선", "이대역", "홍대입구역", stopCount = 3, path = listOf(station, alight))
     private val bus = Segment(TransitMode.BUS, 10, "7016", "A정류장", "B정류장", stopCount = 5, path = listOf(station, alight))
     private val walk = Segment(TransitMode.WALK, 8, "도보", "", "이대역", distanceMeters = 600, path = listOf(LatLng(37.55, 126.92), station))
-    private val info = ArrivalInfo("2호선", 2, 7, LocalTime.of(14, 2), ArrivalStatus.REALTIME)
+    private val info = ArrivalInfo("2호선", 2, 7, LocalTime.of(14, 2), ArrivalStatus.REALTIME, ArrivalSource.SEOUL_SUBWAY)
 
     private fun session(vararg segments: Segment, at: GuideStepType, nth: Int = 0): GuideSession {
         val route = RouteCandidate("r", Place("p", "목적지", "주소", alight), 20, LocalTime.NOON, 0, 600, segments.toList())
@@ -278,10 +279,10 @@ class ArrivalUpdatesTest {
     @Test
     fun `서버가 시간표 기준이나 도착 예정 없음으로 답하면 정상 값으로 보여 주고 30초마다 계속 조회한다`() = runTest {
         val noArrivals = info.copy(firstMinutes = null, secondMinutes = null, status = ArrivalStatus.NO_ARRIVALS)
-        val h = Harness(this, mutableListOf({ Result.success(info.copy(status = ArrivalStatus.TIMETABLE)) }, { Result.success(noArrivals) }, ok()))
+        val h = Harness(this, mutableListOf({ Result.success(info.copy(status = ArrivalStatus.TIMETABLE, source = ArrivalSource.PUBLIC_SUBWAY_TIMETABLE)) }, { Result.success(noArrivals) }, ok()))
         h.targets.value = ArrivalQuery(subway, 1)
         runCurrent()
-        assertEquals(ArrivalState.Live(info.copy(status = ArrivalStatus.TIMETABLE)), h.current)
+        assertEquals(ArrivalState.Live(info.copy(status = ArrivalStatus.TIMETABLE, source = ArrivalSource.PUBLIC_SUBWAY_TIMETABLE)), h.current)
         advanceTimeBy(30_001)
         assertEquals(ArrivalState.Live(noArrivals), h.current)
         advanceTimeBy(30_000)
@@ -320,13 +321,13 @@ class ArrivalUpdatesTest {
         h.targets.value = ArrivalQuery(subwayWith(TransitMatchStatus.UNSUPPORTED_AREA), 1)
         runCurrent()
         assertEquals(
-            ArrivalState.Live(ArrivalInfo("2호선", 3, 8, LocalTime.of(14, 2), ArrivalStatus.TIMETABLE)),
+            ArrivalState.Live(ArrivalInfo("2호선", 3, 8, LocalTime.of(14, 2), ArrivalStatus.TIMETABLE, ArrivalSource.PUBLIC_SUBWAY_TIMETABLE)),
             h.current,
         )
         assertTrue("실시간은 묻지 않는다", h.callTimes.isEmpty())
         advanceTimeBy(5 * 60_000 + 1)
         // 14:07 조회: 14:05 열차는 지나갔으므로 14:10, 14:15
-        assertEquals(ArrivalState.Live(ArrivalInfo("2호선", 3, 8, LocalTime.of(14, 7), ArrivalStatus.TIMETABLE)), h.current)
+        assertEquals(ArrivalState.Live(ArrivalInfo("2호선", 3, 8, LocalTime.of(14, 7), ArrivalStatus.TIMETABLE, ArrivalSource.PUBLIC_SUBWAY_TIMETABLE)), h.current)
     }
 
     @Test
@@ -354,7 +355,7 @@ class ArrivalUpdatesTest {
 
     @Test
     fun `시간표 기준 값과 도착 예정 없음, 시간표가 있는 오류의 카드와 알림 문구`() {
-        val byTimetable = info.copy(status = ArrivalStatus.TIMETABLE)
+        val byTimetable = info.copy(status = ArrivalStatus.TIMETABLE, source = ArrivalSource.PUBLIC_SUBWAY_TIMETABLE)
         val card = arrivalCardText(ArrivalState.Live(byTimetable), TransitMode.SUBWAY)
         assertEquals("시간표 기준 도착 정보", card.title)
         assertEquals("약 2분 후", card.main)
@@ -362,7 +363,7 @@ class ArrivalUpdatesTest {
         assertEquals("공공데이터포털", card.source)
         assertEquals("2호선 시간표 기준 약 2분 후 · 다음 약 7분 후 (14:02 기준)", arrivalNotificationLine(ArrivalState.Live(byTimetable)))
 
-        val none = info.copy(routeLabel = "7016", firstMinutes = null, secondMinutes = null, status = ArrivalStatus.NO_ARRIVALS)
+        val none = info.copy(routeLabel = "7016", firstMinutes = null, secondMinutes = null, status = ArrivalStatus.NO_ARRIVALS, source = ArrivalSource.SEOUL_BUS)
         assertEquals("도착 예정 버스 없음", arrivalCardText(ArrivalState.Live(none), TransitMode.BUS).main)
         assertEquals("7016 도착 예정 없음 (14:02 기준)", arrivalNotificationLine(ArrivalState.Live(none)))
 
@@ -381,6 +382,69 @@ class ArrivalUpdatesTest {
         val walking = session(walk, noPath, at = GuideStepType.WALK)
         assertEquals(ArrivalQuery(noPath, 0), arrivalTarget(walking, north(450.0), active = null))
         assertNull(arrivalTarget(walking, north(600.0), active = null))
+    }
+
+    // ── 리뷰 반영: 시간표 제공 안 함, 시간표 소진, 출처별 제목 ─────────────────────────────
+
+    private val notProvided = TimetableItem(line2, available = false, departures = emptyList())
+
+    @Test
+    fun `대조에 실패한 지하철의 시간표를 서버가 제공하지 않으면 미제공 카드를 보여 주고 다시 묻지 않는다`() = runTest {
+        val h = Harness(this, mutableListOf(), timetable = { Result.success(notProvided) })
+        h.targets.value = ArrivalQuery(subwayWith(TransitMatchStatus.UNSUPPORTED_AREA), 1)
+        runCurrent()
+        assertEquals(ArrivalState.Unavailable(ArrivalStatus.UNSUPPORTED_AREA), h.current)
+        advanceTimeBy(120_000)
+        assertEquals(1, h.timetableCalls)
+        assertTrue(h.callTimes.isEmpty())
+    }
+
+    @Test
+    fun `시간표 요청 자체가 실패하면 미제공이 아니라 실패로 세고 다시 시도한다`() = runTest {
+        val h = Harness(this, mutableListOf())
+        h.targets.value = ArrivalQuery(subwayWith(TransitMatchStatus.UNSUPPORTED_AREA), 1)
+        advanceTimeBy(60_001)
+        assertEquals(ArrivalState.Failed(3), h.current)
+        assertEquals(3 + 1, h.timetableCalls) // 조회 3번 + 오류 카드용 다음 열차 1번
+    }
+
+    @Test
+    fun `실시간 조회 실패 중 시간표가 제공 안 함이면 오류 카드에 시간표 없이 두고 시간표는 다시 묻지 않는다`() = runTest {
+        val h = Harness(this, mutableListOf(fail, fail, fail, fail), timetable = { Result.success(notProvided) })
+        h.targets.value = ArrivalQuery(subwayWith(TransitMatchStatus.MATCHED), 1)
+        advanceTimeBy(90_001)
+        assertEquals(ArrivalState.Failed(4), h.current)
+        assertEquals(1, h.timetableCalls)
+    }
+
+    @Test
+    fun `시간표의 남은 열차가 없으면 시간표 기준 도착 예정 없음을 보여 주고 다음 조회 때 시간표를 새로 받는다`() = runTest {
+        // 14:02 기준 3분 뒤 한 대뿐
+        val one = TimetableItem(line2, available = true, departures = listOf(WALL_START.plusMinutes(3).toOffsetDateTime()))
+        val h = Harness(this, mutableListOf(), timetable = { Result.success(one) })
+        h.targets.value = ArrivalQuery(subwayWith(TransitMatchStatus.UNSUPPORTED_AREA), 1)
+        runCurrent()
+        assertEquals(1, h.timetableCalls)
+        advanceTimeBy(4 * 60_000 + 1) // 14:06 조회: 남은 열차 없음
+        val info = (h.current as ArrivalState.Live).info
+        assertEquals(ArrivalStatus.NO_ARRIVALS, info.status)
+        assertEquals(ArrivalSource.PUBLIC_SUBWAY_TIMETABLE, info.source)
+        assertEquals("시간표 기준 도착 정보", arrivalCardText(h.current!!, TransitMode.SUBWAY).title)
+        val callsAtEmpty = h.timetableCalls
+        advanceTimeBy(30_000)
+        assertEquals(callsAtEmpty + 1, h.timetableCalls)
+    }
+
+    @Test
+    fun `연결이 끊겨도 마지막 값이 시간표면 시간표 기준 제목을 유지한다`() {
+        val byTimetable = info.copy(status = ArrivalStatus.TIMETABLE, source = ArrivalSource.PUBLIC_SUBWAY_TIMETABLE)
+        val offline = arrivalCardText(ArrivalState.Offline(byTimetable), TransitMode.SUBWAY)
+        assertEquals("시간표 기준 도착 정보", offline.title)
+        assertEquals("연결 끊김 · 14:02 기준", offline.baseTime)
+        assertEquals("약 2분 후", offline.main)
+        assertEquals("공공데이터포털", offline.source)
+        assertTrue(offline.dimmed)
+        assertEquals("실시간 도착 정보", arrivalCardText(ArrivalState.Offline(info), TransitMode.SUBWAY).title)
     }
 
     private companion object {

@@ -4,6 +4,7 @@ import com.bloom.core.guide.Geo
 import com.bloom.core.guide.GuideClock
 import com.bloom.core.guide.GuideThresholds
 import com.bloom.core.model.ArrivalInfo
+import com.bloom.core.model.ArrivalSource
 import com.bloom.core.model.ArrivalState
 import com.bloom.core.model.ArrivalStatus
 import com.bloom.core.model.GuideSession
@@ -140,8 +141,11 @@ internal class ArrivalPolling(
     private var lastReceivedAt = 0L
     private var failures = 0
 
-    /** 지금 대상의 시간표. 시간표는 하루 동안 바뀌지 않으므로 한 번 받으면 다시 묻지 않는다 */
+    /** 지금 대상의 시간표. 남은 열차가 있는 동안은 다시 묻지 않는다(막차가 지나면 버리고 다음 조회 때 새로 받음) */
     private var departures: List<OffsetDateTime>? = null
+
+    /** 서버가 이 대상의 시간표를 제공하지 않는다고 답함. 다시 물어도 같으므로 묻지 않는다 */
+    private var timetableNotProvided = false
 
     suspend fun run(targets: Flow<ArrivalQuery?>, online: Flow<Boolean>, retries: Flow<Unit>) {
         combine(targets.distinctUntilChanged(), online.distinctUntilChanged(), ::Pair).collectLatest { (newTarget, isOnline) ->
@@ -151,6 +155,7 @@ internal class ArrivalPolling(
                 last = null
                 failures = 0
                 departures = null
+                timetableNotProvided = false
             }
             when {
                 newTarget == null -> set(null)
@@ -186,15 +191,27 @@ internal class ArrivalPolling(
         }
         while (true) {
             val startedAt = now()
-            val info = withTimeoutOrNull(GuideThresholds.ARRIVAL_TIMEOUT_MILLIS) {
-                if (realtime) fetch(segment).getOrNull() else timetableInfo(segment, timetableTarget!!)
+            val info = if (realtime) {
+                withTimeoutOrNull(GuideThresholds.ARRIVAL_TIMEOUT_MILLIS) { fetch(segment).getOrNull() }
+            } else {
+                when (val result = withTimeoutOrNull(GuideThresholds.ARRIVAL_TIMEOUT_MILLIS) { nextDepartures(timetableTarget!!) }) {
+                    // 실시간도 시간표도 없는 역: 미제공 카드(S-04-3)로 끝
+                    Timetable.NotProvided -> {
+                        set(ArrivalState.Unavailable(transit!!.matchStatus.toArrivalStatus()))
+                        return
+                    }
+                    is Timetable.Departures -> timetableInfo(segment, result.upcoming)
+                    Timetable.RequestFailed, null -> null
+                }
             }
             when (info?.status) {
                 null -> {
                     failures++
                     if (failures >= GuideThresholds.ARRIVAL_MAX_FAILURES) {
-                        val next = timetableTarget?.let { withTimeoutOrNull(GuideThresholds.ARRIVAL_TIMEOUT_MILLIS) { nextDepartures(it) } }
-                        set(ArrivalState.Failed(failures, next?.firstOrNull()?.let(::toNextDeparture)))
+                        val next = timetableTarget?.let {
+                            withTimeoutOrNull(GuideThresholds.ARRIVAL_TIMEOUT_MILLIS) { nextDepartures(it) } as? Timetable.Departures
+                        }
+                        set(ArrivalState.Failed(failures, next?.upcoming?.firstOrNull()?.let(::toNextDeparture)))
                     }
                 }
                 ArrivalStatus.REALTIME, ArrivalStatus.TIMETABLE, ArrivalStatus.NO_ARRIVALS -> {
@@ -218,28 +235,32 @@ internal class ArrivalPolling(
         }
     }
 
-    /** 시간표로 만든 도착 정보. 시간표를 못 받으면 null(1회 실패) */
-    private suspend fun timetableInfo(segment: Segment, target: SubwayTarget): ArrivalInfo? {
-        val next = nextDepartures(target) ?: return null
-        val base = wallClock()
-        return ArrivalInfo(
-            routeLabel = segment.label,
-            firstMinutes = next.getOrNull(0)?.let { minutesUntil(it) },
-            secondMinutes = next.getOrNull(1)?.let { minutesUntil(it) },
-            baseTime = base.toLocalTime().withSecond(0).withNano(0),
-            status = if (next.isEmpty()) ArrivalStatus.NO_ARRIVALS else ArrivalStatus.TIMETABLE,
-        )
-    }
+    /** 시간표로 만든 도착 정보. 남은 열차가 없으면 도착 예정 없음 */
+    private fun timetableInfo(segment: Segment, upcoming: List<OffsetDateTime>) = ArrivalInfo(
+        routeLabel = segment.label,
+        firstMinutes = upcoming.getOrNull(0)?.let { minutesUntil(it) },
+        secondMinutes = upcoming.getOrNull(1)?.let { minutesUntil(it) },
+        baseTime = wallClock().toLocalTime().withSecond(0).withNano(0),
+        status = if (upcoming.isEmpty()) ArrivalStatus.NO_ARRIVALS else ArrivalStatus.TIMETABLE,
+        source = ArrivalSource.PUBLIC_SUBWAY_TIMETABLE,
+    )
 
-    /** 지금 이후 출발 시각들. 시간표를 못 받으면 null, 남은 열차가 없으면 빈 목록 */
-    private suspend fun nextDepartures(target: SubwayTarget): List<OffsetDateTime>? {
-        val all = departures ?: fetchTimetable(target).getOrNull()
-            ?.takeIf { it.available }
-            ?.departures
-            ?.also { departures = it }
-            ?: return null
+    /** 지금 이후 출발 시각. 제공 안 함과 요청 실패를 구분한다 */
+    private suspend fun nextDepartures(target: SubwayTarget): Timetable {
+        if (timetableNotProvided) return Timetable.NotProvided
+        val all = departures ?: run {
+            val item = fetchTimetable(target).getOrNull() ?: return Timetable.RequestFailed
+            if (!item.available) {
+                timetableNotProvided = true
+                return Timetable.NotProvided
+            }
+            item.departures.also { departures = it }
+        }
         val base = wallClock().toOffsetDateTime()
-        return all.filter { it.isAfter(base) }
+        val upcoming = all.filter { it.isAfter(base) }
+        // 막차가 지났거나 날짜가 바뀌었으면 다음 조회 때 시간표를 새로 받는다
+        if (upcoming.isEmpty()) departures = null
+        return Timetable.Departures(upcoming)
     }
 
     private fun minutesUntil(time: OffsetDateTime): Int =
@@ -254,6 +275,13 @@ internal class ArrivalPolling(
         state = value
         publish(value)
     }
+}
+
+/** 시간표 조회 결과: 받음(남은 출발 시각), 서버가 제공 안 함, 요청 실패 */
+private sealed interface Timetable {
+    data class Departures(val upcoming: List<OffsetDateTime>) : Timetable
+    data object NotProvided : Timetable
+    data object RequestFailed : Timetable
 }
 
 private val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")

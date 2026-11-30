@@ -2,6 +2,7 @@ package com.bloom.data.fake
 
 import android.content.Context
 import com.bloom.core.model.ArrivalInfo
+import com.bloom.core.model.ArrivalSource
 import com.bloom.core.model.ArrivalStatus
 import com.bloom.core.model.ArrivalTarget
 import com.bloom.core.model.Favorite
@@ -208,6 +209,7 @@ class FakeTransitRepository @Inject constructor() : TransitRepository {
                 secondMinutes = 7,
                 baseTime = LocalTime.now().withSecond(0).withNano(0),
                 status = ArrivalStatus.REALTIME,
+                source = if (segment.mode == TransitMode.BUS) ArrivalSource.SEOUL_BUS else ArrivalSource.SEOUL_SUBWAY,
             ),
         )
     }
