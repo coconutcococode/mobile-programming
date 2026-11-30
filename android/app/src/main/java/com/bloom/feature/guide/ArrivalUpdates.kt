@@ -147,6 +147,12 @@ internal class ArrivalPolling(
     /** 서버가 이 대상의 시간표를 제공하지 않는다고 답함. 다시 물어도 같으므로 묻지 않는다 */
     private var timetableNotProvided = false
 
+    /**
+     * 실시간 조회에 서버가 미제공 지역·대조 실패로 답해 시간표로 바꾼 이유. 같은 대상인 동안 유지해서
+     * 연결이 끊겼다 돌아와도 실시간을 다시 묻지 않고 시간표로 이어 간다
+     */
+    private var timetableFallback: ArrivalStatus? = null
+
     suspend fun run(targets: Flow<ArrivalQuery?>, online: Flow<Boolean>, retries: Flow<Unit>) {
         combine(targets.distinctUntilChanged(), online.distinctUntilChanged(), ::Pair).collectLatest { (newTarget, isOnline) ->
             if (newTarget != target) {
@@ -156,6 +162,7 @@ internal class ArrivalPolling(
                 failures = 0
                 departures = null
                 timetableNotProvided = false
+                timetableFallback = null
             }
             when {
                 newTarget == null -> set(null)
@@ -179,8 +186,8 @@ internal class ArrivalPolling(
         val transit = segment.transit
         val timetableTarget = transit?.timetableTarget
         // 대조에 실패한 구간은 실시간을 물을 대상이 없다. 시간표도 없으면 미제공으로 끝
-        val realtime = transit == null || transit.matchStatus == TransitMatchStatus.MATCHED
-        if (!realtime && timetableTarget == null) {
+        val matched = transit == null || transit.matchStatus == TransitMatchStatus.MATCHED
+        if (!matched && timetableTarget == null) {
             set(ArrivalState.Unavailable(transit!!.matchStatus.toArrivalStatus()))
             return
         }
@@ -191,13 +198,14 @@ internal class ArrivalPolling(
         }
         while (true) {
             val startedAt = now()
+            val realtime = matched && timetableFallback == null
             val info = if (realtime) {
                 withTimeoutOrNull(GuideThresholds.ARRIVAL_TIMEOUT_MILLIS) { fetch(segment).getOrNull() }
             } else {
                 when (val result = withTimeoutOrNull(GuideThresholds.ARRIVAL_TIMEOUT_MILLIS) { nextDepartures(timetableTarget!!) }) {
                     // 실시간도 시간표도 없는 역: 미제공 카드(S-04-3)로 끝
                     Timetable.NotProvided -> {
-                        set(ArrivalState.Unavailable(transit!!.matchStatus.toArrivalStatus()))
+                        set(ArrivalState.Unavailable(timetableFallback ?: transit!!.matchStatus.toArrivalStatus()))
                         return
                     }
                     is Timetable.Departures -> timetableInfo(segment, result.upcoming)
@@ -223,9 +231,9 @@ internal class ArrivalPolling(
                 }
                 ArrivalStatus.UNSUPPORTED_AREA, ArrivalStatus.MATCH_FAILED -> {
                     if (timetableTarget != null && realtime) {
-                        // 실시간 대신 시간표로 이어서 보여 준다
-                        poll(segment.copy(transit = transit!!.copy(matchStatus = info.status.toMatchStatus())), retries)
-                        return
+                        // 실시간 대신 시간표로 이어서 보여 준다. 기다리지 않고 바로 시간표를 조회
+                        timetableFallback = info.status
+                        continue
                     }
                     set(ArrivalState.Unavailable(info.status))
                     return
@@ -289,6 +297,3 @@ private val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
 
 private fun TransitMatchStatus.toArrivalStatus() =
     if (this == TransitMatchStatus.UNSUPPORTED_AREA) ArrivalStatus.UNSUPPORTED_AREA else ArrivalStatus.MATCH_FAILED
-
-private fun ArrivalStatus.toMatchStatus() =
-    if (this == ArrivalStatus.UNSUPPORTED_AREA) TransitMatchStatus.UNSUPPORTED_AREA else TransitMatchStatus.MATCH_FAILED

@@ -447,6 +447,41 @@ class ArrivalUpdatesTest {
         assertEquals("실시간 도착 정보", arrivalCardText(ArrivalState.Offline(info), TransitMode.SUBWAY).title)
     }
 
+    @Test
+    fun `실시간이 미제공이라 시간표로 바꾼 뒤 연결이 끊겼다 돌아와도 실시간을 다시 묻지 않고 시간표로 이어 간다`() = runTest {
+        val h = Harness(
+            this,
+            mutableListOf({ Result.success(info.copy(status = ArrivalStatus.UNSUPPORTED_AREA)) }, fail, fail, fail),
+            timetable = { Result.success(timetable) },
+        )
+        h.targets.value = ArrivalQuery(subwayWith(TransitMatchStatus.MATCHED), 1)
+        runCurrent()
+        assertEquals(ArrivalSource.PUBLIC_SUBWAY_TIMETABLE, (h.current as ArrivalState.Live).info.source)
+
+        h.online.value = false
+        runCurrent()
+        assertTrue(h.current is ArrivalState.Offline)
+        advanceTimeBy(10_000)
+        h.online.value = true
+        runCurrent()
+        assertEquals(ArrivalSource.PUBLIC_SUBWAY_TIMETABLE, (h.current as ArrivalState.Live).info.source)
+        advanceTimeBy(60_000)
+        assertEquals("실시간은 처음 한 번만 물었다", 1, h.callTimes.size)
+        assertTrue(h.current is ArrivalState.Live)
+    }
+
+    @Test
+    fun `실시간이 미제공이라 시간표로 바꿨는데 시간표도 제공 안 하면 서버가 답한 이유로 미제공 카드를 보여 준다`() = runTest {
+        val h = Harness(
+            this,
+            mutableListOf({ Result.success(info.copy(status = ArrivalStatus.UNSUPPORTED_AREA)) }),
+            timetable = { Result.success(notProvided) },
+        )
+        h.targets.value = ArrivalQuery(subwayWith(TransitMatchStatus.MATCHED), 1)
+        runCurrent()
+        assertEquals(ArrivalState.Unavailable(ArrivalStatus.UNSUPPORTED_AREA), h.current)
+    }
+
     private companion object {
         val WALL_START: ZonedDateTime = ZonedDateTime.of(2026, 12, 1, 14, 2, 0, 0, ZoneId.of("Asia/Seoul"))
     }
