@@ -389,7 +389,7 @@ private fun ArrivalCard(text: ArrivalCardText, onRetry: () -> Unit) {
             text.main?.let { Text(it, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
             text.body.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = BloomTheme.colors.textSecondary) }
             if (text.showRetry) BloomTextButton("다시 시도", onClick = onRetry)
-            if (text.showSource) Text("출처: 서울특별시", style = MaterialTheme.typography.labelSmall, color = BloomTheme.colors.textSecondary)
+            text.source?.let { Text("출처: $it", style = MaterialTheme.typography.labelSmall, color = BloomTheme.colors.textSecondary) }
         }
     }
 }

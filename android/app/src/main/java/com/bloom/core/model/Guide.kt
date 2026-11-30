@@ -1,6 +1,7 @@
 package com.bloom.core.model
 
 import java.time.LocalTime
+import java.time.OffsetDateTime
 
 /** 안내 단계 종류 — 요구사항 분석서 표 2-1: 도보 이동 → 승차 대기 → 차량 이동 → 하차 대기 → 하차 완료 → … → 도착 */
 enum class GuideStepType { WALK, WAIT_BOARDING, RIDING, WAIT_ALIGHTING, ALIGHTED, ARRIVED }
@@ -13,15 +14,36 @@ data class GuideStep(
     val segment: Segment?,
 )
 
-enum class ArrivalStatus { OK, UNSUPPORTED_AREA, MATCH_FAILED, ERROR }
+/**
+ * 도착 조회 결과(노션 API 리스트의 ArrivalStatus).
+ * - [REALTIME] 실시간 값, [TIMETABLE] 실시간이 없어 시간표로 대신한 값
+ * - [NO_ARRIVALS] 조회는 됐지만 도착 예정 차량이 없음(첫차 전, 막차 후 등)
+ * - [UNSUPPORTED_AREA] 서울 밖 정류장, [MATCH_FAILED] 정류소 대조 실패
+ */
+enum class ArrivalStatus { REALTIME, TIMETABLE, NO_ARRIVALS, UNSUPPORTED_AREA, MATCH_FAILED }
 
-/** 승차 전 실시간 도착 정보(FR-03). 항상 기준 시각과 함께 표시한다(NFR-03). */
+/** 도착 정보의 제공처(노션 API 리스트의 ArrivalSource). 카드 제목("실시간"/"시간표 기준")과 출처 표시(NFR-12)를 정한다. */
+enum class ArrivalSource {
+    SEOUL_BUS,
+    SEOUL_SUBWAY,
+    PUBLIC_SUBWAY_TIMETABLE,
+    ;
+
+    val isTimetable: Boolean get() = this == PUBLIC_SUBWAY_TIMETABLE
+}
+
+/**
+ * 승차 전 도착 정보(FR-03). 항상 기준 시각과 함께 표시한다(NFR-03).
+ * [ArrivalStatus.NO_ARRIVALS] 면 [firstMinutes], [secondMinutes] 가 null 이다.
+ * 시간표에서 만든 값이면 [source] 가 [ArrivalSource.PUBLIC_SUBWAY_TIMETABLE] 이다(도착 예정 없음 포함).
+ */
 data class ArrivalInfo(
     val routeLabel: String,
     val firstMinutes: Int?,
     val secondMinutes: Int?,
     val baseTime: LocalTime,
     val status: ArrivalStatus,
+    val source: ArrivalSource,
 )
 
 /** 안내 화면의 실시간 도착 카드(S-04)와 잠금화면 알림 한 줄(S-05)이 보여 줄 상태. UI 설계서 4.2 S-04-1~5 */
@@ -35,12 +57,29 @@ sealed interface ArrivalState {
     /** S-04-3 서울 밖 정류장([ArrivalStatus.UNSUPPORTED_AREA]) 또는 정류소 대조 실패([ArrivalStatus.MATCH_FAILED]). 안내는 그대로 계속 */
     data class Unavailable(val status: ArrivalStatus) : ArrivalState
 
-    /** S-04-4 조회가 연달아 실패. 30초마다 계속 다시 시도한다 */
-    data class Failed(val failures: Int) : ArrivalState
+    /**
+     * S-04-4 조회가 연달아 실패. 30초마다 계속 다시 시도한다.
+     * [timetable] 은 지하철 시간표로 찾은 다음 열차. 버스이거나 시간표도 못 받으면 null
+     */
+    data class Failed(val failures: Int, val timetable: NextDeparture? = null) : ArrivalState
 
     /** S-04-5 연결 끊김. 마지막 값을 흐리게 보여 주고, 받은 지 2분이 지나면 [last] 를 비운다 */
     data class Offline(val last: ArrivalInfo?) : ArrivalState
 }
+
+/**
+ * 지하철 시간표(노션 API 리스트의 TimetableItem).
+ * @param available 공공 시간표를 받았는지. false 면 [departures] 가 비어 있다.
+ * @param departures 출발 시각 오름차순
+ */
+data class TimetableItem(
+    val target: SubwayTarget,
+    val available: Boolean,
+    val departures: List<OffsetDateTime>,
+)
+
+/** 시간표 기준 다음 열차: 출발 시각(S-04-4 "다음 열차 14:05")과 그때까지 남은 분(S-05 "약 7분 후") */
+data class NextDeparture(val time: LocalTime, val minutes: Int)
 
 /**
  * 진행 중인 안내 1건. 동시에 하나만 존재한다(FR-02).
@@ -98,7 +137,7 @@ fun RouteCandidate.toGuideSteps(): List<GuideStep> {
                 add(
                     GuideStepType.WAIT_BOARDING,
                     if (transfersFromSubway) "${seg.label} 갈아타기" else "${seg.startName}에서 ${seg.label} 승차",
-                    "${seg.endName} 방면",
+                    seg.directionText,
                     seg,
                 )
                 add(GuideStepType.RIDING, "${seg.label} 이동 중", "${seg.stopCount}개 ${if (isSubway) "역" else "정류장"} · ${seg.durationMinutes}분", seg)
@@ -127,6 +166,9 @@ private fun List<Segment>.mergeConsecutiveWalks(): List<Segment> = fold(mutableL
         merged[merged.lastIndex] = last.copy(
             durationMinutes = last.durationMinutes + seg.durationMinutes,
             endName = seg.endName,
+            // 경로선을 비워도 걷기 목표(끝점)는 남긴다
+            startLocation = last.boardingPoint,
+            endLocation = seg.alightingPoint,
             distanceMeters = last.distanceMeters + seg.distanceMeters,
             path = when {
                 // 한쪽이라도 경로선이 없으면 비운다. 일부만 남기면 엔진이 그걸 전체 경로로 믿고 경로 이탈을 잘못 판단한다

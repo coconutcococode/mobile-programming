@@ -11,6 +11,8 @@ import com.bloom.core.model.Place
 import com.bloom.core.model.PlaceCategory
 import com.bloom.core.model.RouteCandidate
 import com.bloom.core.model.Segment
+import com.bloom.core.model.SubwayTarget
+import com.bloom.core.model.TimetableItem
 import com.bloom.core.model.UserAccount
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,8 +45,11 @@ interface RouteRepository {
 }
 
 interface TransitRepository {
-    /** 승차 전 실시간 도착 정보(FR-03). */
+    /** 승차 전 실시간 도착 정보(FR-03). 구간의 [Segment.transit] 이 대조에 성공한 경우에만 부른다. */
     suspend fun arrivals(segment: Segment): Result<ArrivalInfo>
+
+    /** 지하철 시간표. 실시간이 없는 역(서울 밖)과 실시간 조회 연속 실패(S-04-4) 때 쓴다. */
+    suspend fun timetable(target: SubwayTarget): Result<TimetableItem>
 }
 
 interface FavoriteRepository {

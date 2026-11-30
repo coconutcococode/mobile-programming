@@ -275,6 +275,21 @@ class GuideEngineTest {
     }
 
     @Test
+    fun `경로선이 없어도 구간의 승하차 좌표가 있으면 위치로 단계를 넘긴다`() {
+        val noPath = route(
+            walk(origin, stopA, "A정류장"),
+            Segment(TransitMode.BUS, 10, "7016", "A정류장", "B정류장", stopCount = 5, startLocation = stopA, endLocation = stopB),
+            walk(stopB, dest, "목적지"),
+        )
+        val e = engineFor(noPath)
+        var p = e.start(0)
+        assertFalse(e.needsManualAdvance(p))
+        p = e.onLocation(p, fix(stopA, 5_000))
+        assertEquals(GuideStepType.WAIT_BOARDING, e.type(p))     // 승차 좌표로 도착 판단
+        assertFalse(e.needsManualAdvance(p))
+    }
+
+    @Test
     fun `지하철 구간은 좌표가 없어도 승차 버튼과 시간으로 넘어가므로 다음 단계 버튼이 필요 없다`() {
         val noPath = route(
             walk(origin, stopA, "A역"),

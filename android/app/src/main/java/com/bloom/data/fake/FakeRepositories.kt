@@ -2,7 +2,9 @@ package com.bloom.data.fake
 
 import android.content.Context
 import com.bloom.core.model.ArrivalInfo
+import com.bloom.core.model.ArrivalSource
 import com.bloom.core.model.ArrivalStatus
+import com.bloom.core.model.ArrivalTarget
 import com.bloom.core.model.Favorite
 import com.bloom.core.model.LatLng
 import com.bloom.core.model.Place
@@ -10,7 +12,12 @@ import com.bloom.core.model.PlaceCategory
 import com.bloom.core.model.PlaceLimits
 import com.bloom.core.model.RouteCandidate
 import com.bloom.core.model.Segment
+import com.bloom.core.model.SubwayTarget
+import com.bloom.core.model.TimetableItem
+import com.bloom.core.model.TransitDetail
+import com.bloom.core.model.TransitMatchStatus
 import com.bloom.core.model.TransitMode
+import com.bloom.core.model.TransitStop
 import com.bloom.core.model.UserAccount
 import com.bloom.data.repository.AuthRepository
 import com.bloom.data.repository.FavoriteRepository
@@ -25,6 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -80,6 +88,35 @@ class FakeRouteRepository @Inject constructor() : RouteRepository {
         fun walk(min: Int, to: String, meters: Int, from: LatLng, toPos: LatLng) =
             Segment(TransitMode.WALK, min, "도보", "", to, distanceMeters = meters, path = listOf(from, toPos))
 
+        // 2호선 이대 → 신촌 방면. 대상 ID는 가짜 값
+        val line2Outer = SubwayTarget(lineId = "1002", stationId = "0241", patternId = "1002-OUTER")
+
+        fun subway(min: Int, from: String, to: String, stops: List<Pair<String, LatLng>>, direction: String?) = Segment(
+            TransitMode.SUBWAY, min, "2호선", from, to, stopCount = stops.size - 1,
+            path = stops.map { it.second },
+            startLocation = stops.first().second,
+            endLocation = stops.last().second,
+            directionLabel = direction,
+            transit = TransitDetail(
+                matchStatus = TransitMatchStatus.MATCHED,
+                arrivalTarget = ArrivalTarget.Subway(line2Outer),
+                timetableTarget = line2Outer,
+                stops = stops.map { (name, pos) -> TransitStop(name, pos) },
+            ),
+        )
+
+        fun bus(min: Int, label: String, from: String, to: String, stopCount: Int, path: List<LatLng>, direction: String?) = Segment(
+            TransitMode.BUS, min, label, from, to, stopCount = stopCount,
+            path = path,
+            startLocation = path.first(),
+            endLocation = path.last(),
+            directionLabel = direction,
+            transit = TransitDetail(
+                matchStatus = TransitMatchStatus.MATCHED,
+                arrivalTarget = ArrivalTarget.Bus(routeId = "fake-$label", stopId = "fake-$from", stopSequence = 1),
+            ),
+        )
+
         fun candidate(total: Int, transfers: Int, walkMeters: Int, segments: List<Segment>) = RouteCandidate(
             id = UUID.randomUUID().toString(),
             destination = destination,
@@ -95,9 +132,10 @@ class FakeRouteRepository @Inject constructor() : RouteRepository {
                     18, 0, 780,
                     listOf(
                         walk(6, "이대역", 380, origin, EwhaStation),
-                        Segment(
-                            TransitMode.SUBWAY, 6, "2호선", "이대역", "홍대입구역", stopCount = 2,
-                            path = listOf(EwhaStation, SinchonStation, HongikStation),
+                        subway(
+                            6, "이대역", "홍대입구역",
+                            listOf("이대역" to EwhaStation, "신촌역" to SinchonStation, "홍대입구역" to HongikStation),
+                            direction = "신촌",
                         ),
                         walk(6, destination.name, 400, HongikStation, end),
                     ),
@@ -106,9 +144,10 @@ class FakeRouteRepository @Inject constructor() : RouteRepository {
                     21, 0, 560,
                     listOf(
                         walk(3, "신촌오거리", 200, origin, SinchonOgeori),
-                        Segment(
-                            TransitMode.BUS, 12, "7612", "신촌오거리", "서교동", stopCount = 5,
-                            path = listOf(SinchonOgeori, LatLng(37.5545, 126.9300), SeogyoDong),
+                        bus(
+                            12, "7612", "신촌오거리", "서교동", 5,
+                            listOf(SinchonOgeori, LatLng(37.5545, 126.9300), SeogyoDong),
+                            direction = "합정역",
                         ),
                         walk(6, destination.name, 360, SeogyoDong, end),
                     ),
@@ -117,13 +156,19 @@ class FakeRouteRepository @Inject constructor() : RouteRepository {
                     24, 1, 470,
                     listOf(
                         walk(4, "이대역", 250, origin, EwhaStation),
-                        Segment(
-                            TransitMode.SUBWAY, 9, "2호선", "이대역", "합정역", stopCount = 3,
-                            path = listOf(EwhaStation, SinchonStation, HongikStation, HapjeongStation),
+                        subway(
+                            9, "이대역", "합정역",
+                            listOf(
+                                "이대역" to EwhaStation, "신촌역" to SinchonStation,
+                                "홍대입구역" to HongikStation, "합정역" to HapjeongStation,
+                            ),
+                            direction = "신촌",
                         ),
-                        Segment(
-                            TransitMode.BUS, 8, "7016", "합정역", "서교동", stopCount = 3,
-                            path = listOf(HapjeongStation, LatLng(37.5510, 126.9175), SeogyoDong),
+                        // 방면을 모르는 구간: 안내는 도착 정류장 이름으로 "서교동 방면"
+                        bus(
+                            8, "7016", "합정역", "서교동", 3,
+                            listOf(HapjeongStation, LatLng(37.5510, 126.9175), SeogyoDong),
+                            direction = null,
                         ),
                         walk(3, destination.name, 220, SeogyoDong, end),
                     ),
@@ -132,9 +177,10 @@ class FakeRouteRepository @Inject constructor() : RouteRepository {
                     27, 0, 690,
                     listOf(
                         walk(5, "정류장", 300, origin, NearbyStop),
-                        Segment(
-                            TransitMode.BUS, 17, "7016", "정류장", "서교동", stopCount = 9,
-                            path = listOf(NearbyStop, LatLng(37.5560, 126.9330), LatLng(37.5545, 126.9260), SeogyoDong),
+                        bus(
+                            17, "7016", "정류장", "서교동", 9,
+                            listOf(NearbyStop, LatLng(37.5560, 126.9330), LatLng(37.5545, 126.9260), SeogyoDong),
+                            direction = null,
                         ),
                         walk(5, destination.name, 390, SeogyoDong, end),
                     ),
@@ -162,8 +208,18 @@ class FakeTransitRepository @Inject constructor() : TransitRepository {
                 firstMinutes = 2,
                 secondMinutes = 7,
                 baseTime = LocalTime.now().withSecond(0).withNano(0),
-                status = ArrivalStatus.OK,
+                status = ArrivalStatus.REALTIME,
+                source = if (segment.mode == TransitMode.BUS) ArrivalSource.SEOUL_BUS else ArrivalSource.SEOUL_SUBWAY,
             ),
+        )
+    }
+
+    /** 지금부터 3분 뒤 첫차, 5분 간격으로 2시간 */
+    override suspend fun timetable(target: SubwayTarget): Result<TimetableItem> {
+        delay(FAKE_LATENCY_MILLIS)
+        val first = OffsetDateTime.now().withSecond(0).withNano(0).plusMinutes(3)
+        return Result.success(
+            TimetableItem(target = target, available = true, departures = List(24) { first.plusMinutes(5L * it) }),
         )
     }
 }

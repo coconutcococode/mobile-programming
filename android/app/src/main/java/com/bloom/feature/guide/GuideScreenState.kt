@@ -114,7 +114,7 @@ fun estimatedPassedStops(session: GuideSession): Int? {
  * @param main 큰 글씨("2분 후"). 없으면 [body] 만
  * @param body 큰 글씨 아래 줄들
  * @param dimmed 연결이 끊겨 마지막 값을 흐리게 보여 줄 때
- * @param showSource 서울시 공공데이터 값을 보여 줄 때 "출처: 서울특별시"(NFR-12)
+ * @param source 공공데이터 값을 보여 줄 때 출처 기관(NFR-12). 실시간은 "서울특별시", 시간표는 "공공데이터포털"
  */
 data class ArrivalCardText(
     val title: String,
@@ -124,7 +124,7 @@ data class ArrivalCardText(
     val loading: Boolean = false,
     val dimmed: Boolean = false,
     val showRetry: Boolean = false,
-    val showSource: Boolean = false,
+    val source: String? = null,
 )
 
 private val BASE_TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
@@ -137,17 +137,43 @@ private fun minutesText(minutes: Int?): String = when {
     else -> "${minutes}분 후"
 }
 
+/** 시간표 값은 실제 도착이 아니라 예정 출발이라 "약"을 붙인다 */
+private fun timetableMinutesText(minutes: Int?): String = when {
+    minutes == null -> "도착 정보 없음"
+    minutes <= 0 -> "곧 출발"
+    else -> "약 ${minutes}분 후"
+}
+
+private fun ArrivalInfo.minutesFor(minutes: Int?) =
+    if (source.isTimetable) timetableMinutesText(minutes) else minutesText(minutes)
+
+/** 시간표에서 만든 값이면 "도착 예정 없음"이어도 시간표 기준이라고 밝힌다 */
+private fun ArrivalInfo.title() = if (source.isTimetable) "시간표 기준 도착 정보" else "실시간 도착 정보"
+
+private fun ArrivalInfo.sourceLabel() = if (source.isTimetable) "공공데이터포털" else "서울특별시"
+
 private fun nextVehicle(mode: TransitMode?) = if (mode == TransitMode.BUS) "다음 버스" else "다음 열차"
+
+private fun vehicle(mode: TransitMode?) = if (mode == TransitMode.BUS) "버스" else "열차"
 
 fun arrivalCardText(state: ArrivalState, mode: TransitMode?): ArrivalCardText = when (state) {
     ArrivalState.Loading -> ArrivalCardText(title = "실시간 도착 정보 확인 중…", loading = true)
-    is ArrivalState.Live -> ArrivalCardText(
-        title = "실시간 도착 정보",
-        baseTime = "${state.info.baseTimeText()} 기준",
-        main = minutesText(state.info.firstMinutes),
-        body = listOfNotNull(state.info.secondMinutes?.let { "${nextVehicle(mode)} ${minutesText(it)}" }),
-        showSource = true,
-    )
+    is ArrivalState.Live -> when (state.info.status) {
+        ArrivalStatus.NO_ARRIVALS -> ArrivalCardText(
+            title = state.info.title(),
+            baseTime = "${state.info.baseTimeText()} 기준",
+            main = "도착 예정 ${vehicle(mode)} 없음",
+            body = listOf("30초마다 다시 확인해요"),
+            source = state.info.sourceLabel(),
+        )
+        else -> ArrivalCardText(
+            title = state.info.title(),
+            baseTime = "${state.info.baseTimeText()} 기준",
+            main = state.info.minutesFor(state.info.firstMinutes),
+            body = listOfNotNull(state.info.secondMinutes?.let { "${nextVehicle(mode)} ${state.info.minutesFor(it)}" }),
+            source = state.info.sourceLabel(),
+        )
+    }
     is ArrivalState.Unavailable -> if (state.status == ArrivalStatus.UNSUPPORTED_AREA) {
         ArrivalCardText(
             title = "실시간 정보 미제공 지역",
@@ -161,28 +187,43 @@ fun arrivalCardText(state: ArrivalState, mode: TransitMode?): ArrivalCardText = 
     }
     is ArrivalState.Failed -> ArrivalCardText(
         title = "실시간 정보를 불러올 수 없습니다",
-        body = listOf("원인: 도착 정보 조회 ${state.failures}회 연속 실패", "30초마다 다시 시도해요"),
+        body = listOf(
+            "원인: 도착 정보 조회 ${state.failures}회 연속 실패",
+            state.timetable?.let { "시간표 기준 다음 열차 ${it.time.format(BASE_TIME_FORMAT)} · 30초 후 재시도" } ?: "30초마다 다시 시도해요",
+        ),
         showRetry = true,
+        source = state.timetable?.let { "공공데이터포털" },
     )
     is ArrivalState.Offline -> ArrivalCardText(
-        title = "실시간 도착 정보",
+        title = state.last?.title() ?: "실시간 도착 정보",
         baseTime = state.last?.let { "연결 끊김 · ${it.baseTimeText()} 기준" } ?: "연결 끊김",
-        main = state.last?.let { minutesText(it.firstMinutes) },
+        main = state.last?.let { if (it.status == ArrivalStatus.NO_ARRIVALS) "도착 예정 ${vehicle(mode)} 없음" else it.minutesFor(it.firstMinutes) },
         body = listOf("연결되면 5초 안에 다시 조회해요"),
         dimmed = true,
-        showSource = state.last != null,
+        source = state.last?.sourceLabel(),
     )
 }
 
-/** 잠금화면 알림(S-05)의 도착 정보 한 줄. FR-03 형식: "150번 3분 후 · 다음 11분 후 (14:02 기준)" */
+/**
+ * 잠금화면 알림(S-05)의 도착 정보 한 줄. FR-03 형식: "150번 3분 후 · 다음 11분 후 (14:02 기준)".
+ * 시간표 기준이면 "2호선 시간표 기준 약 3분 후 · 다음 약 8분 후 (14:02 기준)", 오류 중 시간표가 있으면 "시간표 기준 약 7분 후"
+ */
 fun arrivalNotificationLine(state: ArrivalState): String = when (state) {
     ArrivalState.Loading -> "도착 정보 확인 중…"
     is ArrivalState.Live -> buildString {
-        append("${state.info.routeLabel} ${minutesText(state.info.firstMinutes)}")
-        state.info.secondMinutes?.let { append(" · 다음 ${minutesText(it)}") }
-        append(" (${state.info.baseTimeText()} 기준)")
+        val info = state.info
+        when (info.status) {
+            ArrivalStatus.NO_ARRIVALS -> append("${info.routeLabel} 도착 예정 없음")
+            else -> {
+                append(info.routeLabel)
+                if (info.source.isTimetable) append(" 시간표 기준")
+                append(" ${info.minutesFor(info.firstMinutes)}")
+            }
+        }
+        info.secondMinutes?.let { append(" · 다음 ${info.minutesFor(it)}") }
+        append(" (${info.baseTimeText()} 기준)")
     }
     is ArrivalState.Unavailable -> if (state.status == ArrivalStatus.UNSUPPORTED_AREA) "실시간 미제공 지역" else "실시간 정보 미제공"
-    is ArrivalState.Failed -> "실시간 도착 정보를 불러올 수 없어요"
+    is ArrivalState.Failed -> state.timetable?.let { "시간표 기준 ${timetableMinutesText(it.minutes)}" } ?: "실시간 도착 정보를 불러올 수 없어요"
     is ArrivalState.Offline -> state.last?.let { "연결 끊김 · ${it.baseTimeText()} 기준" } ?: "연결 끊김"
 }
