@@ -2,7 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ApiResponseMeta } from '../common/http/api-response';
 import type { ApiSuccessResponse } from '../common/http/api-response';
 
-const placeCategories = ['CAFE', 'CONVENIENCE_STORE', 'RESTAURANT', 'CULTURE'] as const;
+export const placeCategories = ['CAFE', 'CONVENIENCE_STORE', 'RESTAURANT', 'CULTURE'] as const;
 export type PlaceCategory = (typeof placeCategories)[number];
 
 export class PlaceLocation {
