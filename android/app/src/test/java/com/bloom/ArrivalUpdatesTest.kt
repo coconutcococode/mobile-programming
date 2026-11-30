@@ -482,6 +482,20 @@ class ArrivalUpdatesTest {
         assertEquals(ArrivalState.Unavailable(ArrivalStatus.UNSUPPORTED_AREA), h.current)
     }
 
+    @Test
+    fun `시간표로 바꿀 때 마지막 실시간 값을 버려서 시간표가 실패해도 실시간 값이 남지 않는다`() = runTest {
+        val h = Harness(this, mutableListOf(ok(), { Result.success(info.copy(status = ArrivalStatus.UNSUPPORTED_AREA)) }))
+        h.targets.value = ArrivalQuery(subwayWith(TransitMatchStatus.MATCHED), 1)
+        runCurrent()
+        assertEquals(ArrivalState.Live(info), h.current)
+        advanceTimeBy(30_001) // 실시간 미제공 응답 → 시간표 요청 실패(1회)
+        assertEquals(ArrivalState.Loading, h.current)
+
+        h.online.value = false
+        runCurrent()
+        assertEquals("연결이 끊겨도 버린 실시간 값을 되살리지 않는다", ArrivalState.Offline(null), h.current)
+    }
+
     private companion object {
         val WALL_START: ZonedDateTime = ZonedDateTime.of(2026, 12, 1, 14, 2, 0, 0, ZoneId.of("Asia/Seoul"))
     }

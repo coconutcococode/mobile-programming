@@ -231,8 +231,11 @@ internal class ArrivalPolling(
                 }
                 ArrivalStatus.UNSUPPORTED_AREA, ArrivalStatus.MATCH_FAILED -> {
                     if (timetableTarget != null && realtime) {
-                        // 실시간 대신 시간표로 이어서 보여 준다. 기다리지 않고 바로 시간표를 조회
+                        // 실시간 대신 시간표로 이어서 보여 준다. 기다리지 않고 바로 시간표를 조회.
+                        // 서버가 실시간 미제공이라고 했으니 마지막 실시간 값은 버린다(시간표가 실패해도 실시간처럼 남지 않게)
                         timetableFallback = info.status
+                        last = null
+                        set(ArrivalState.Loading)
                         continue
                     }
                     set(ArrivalState.Unavailable(info.status))
