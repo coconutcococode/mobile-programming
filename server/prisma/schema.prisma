@@ -93,7 +93,7 @@ model SubwayPattern {
 model SubwayPatternStop {
   lineId       String @map("line_id") @db.VarChar(32)
   patternId    String @map("pattern_id") @db.VarChar(96)
-  /// 운행 패턴에서의 정차 순번. 1부터 시작한다.
+  /// 운행 패턴에서의 정차 순번. 1부터 시작하며 동일 역에 다시 정차하면 별도 순번을 사용한다.
   stopSequence Int    @map("stop_sequence") @db.UnsignedInt
   stationId    String @map("station_id") @db.VarChar(64)
 
@@ -102,7 +102,7 @@ model SubwayPatternStop {
   departures SubwayDeparture[]
 
   @@id([lineId, patternId, stopSequence])
-  @@unique([lineId, patternId, stationId], map: "uq_subway_pattern_stops_station")
+  @@index([lineId, patternId, stationId], map: "idx_subway_pattern_stops_pattern_station")
   @@index([lineId, stationId], map: "idx_subway_pattern_stops_station")
   @@map("subway_pattern_stops")
 }
@@ -120,6 +120,32 @@ model SubwayDeparture {
 
   @@id([lineId, patternId, stopSequence, dayType, departureSeconds])
   @@map("subway_departures")
+}
+
+/// 서울교통공사 열차운행시각표 CSV를 정규화하기 전에 보관하는 적재 행이다.
+model SubwayTimetableRow {
+  /// 원본 발행본 식별값. 예를 들어 20260901이다.
+  sourceVersion    String  @map("source_version") @db.VarChar(128)
+  sourceRowId      Int     @map("source_row_id") @db.UnsignedInt
+  lineNumber       Int     @map("line_number") @db.UnsignedTinyInt
+  /// 원본 역사코드의 선행 0을 보존한다.
+  stationCode      String  @map("station_code") @db.VarChar(64)
+  stationName      String  @map("station_name") @db.VarChar(128)
+  /// 원본의 DAY, SAT, END 중 하나다.
+  dayCode          String  @map("day_code") @db.VarChar(3)
+  /// 원본의 UP, DOWN, IN, OUT 중 하나다.
+  directionCode    String  @map("direction_code") @db.VarChar(4)
+  isExpress        Boolean @map("is_express")
+  trainCode        String  @map("train_code") @db.VarChar(32)
+  /// 운행일 00:00부터의 초다. 출발역의 빈 도착 시각은 NULL이다.
+  arrivalSeconds   Int?    @map("arrival_seconds") @db.UnsignedInt
+  /// 운행일 00:00부터의 초다. 종착역의 빈 출발 시각은 NULL이다.
+  departureSeconds Int?    @map("departure_seconds") @db.UnsignedInt
+  originName       String  @map("origin_name") @db.VarChar(128)
+  destinationName  String  @map("destination_name") @db.VarChar(128)
+
+  @@id([sourceVersion, sourceRowId])
+  @@map("subway_timetable_rows")
 }
 
 model PublicDatasetImport {

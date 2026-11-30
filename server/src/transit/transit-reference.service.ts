@@ -41,8 +41,9 @@ export class TransitReferenceService implements OnModuleDestroy {
 
   async subway({ lineId, stationId, patternId }: SubwayArrivalTarget): Promise<SubwayReference> {
     return this.query(async (db) => {
-      const reference = await db.subwayPatternStop.findUnique({
-        where: { lineId_patternId_stationId: { lineId, patternId, stationId } },
+      const matches = await db.subwayPatternStop.findMany({
+        where: { lineId, patternId, stationId },
+        take: 2,
         select: {
           lineId: true, stationId: true, patternId: true,
           station: { select: { apiStationName: true, realtimeStationId: true } },
@@ -54,11 +55,12 @@ export class TransitReferenceService implements OnModuleDestroy {
           },
         },
       });
-      if (!reference) {
+      if (matches.length === 0) {
         await this.requireSnapshot(db, 'SUBWAY_REFERENCE');
         return { status: 'MATCH_FAILED' };
       }
-      if (reference.lineId !== lineId || reference.stationId !== stationId || reference.patternId !== patternId) {
+      const [reference] = matches;
+      if (matches.length !== 1 || reference.lineId !== lineId || reference.stationId !== stationId || reference.patternId !== patternId) {
         return { status: 'MATCH_FAILED' };
       }
 
