@@ -1,6 +1,7 @@
 package com.bloom.core.model
 
 import java.time.LocalTime
+import java.time.OffsetDateTime
 
 /** 안내 단계 종류 — 요구사항 분석서 표 2-1: 도보 이동 → 승차 대기 → 차량 이동 → 하차 대기 → 하차 완료 → … → 도착 */
 enum class GuideStepType { WALK, WAIT_BOARDING, RIDING, WAIT_ALIGHTING, ALIGHTED, ARRIVED }
@@ -13,9 +14,18 @@ data class GuideStep(
     val segment: Segment?,
 )
 
-enum class ArrivalStatus { OK, UNSUPPORTED_AREA, MATCH_FAILED, ERROR }
+/**
+ * 도착 조회 결과(노션 API 리스트의 ArrivalStatus).
+ * - [REALTIME] 실시간 값, [TIMETABLE] 실시간이 없어 시간표로 대신한 값
+ * - [NO_ARRIVALS] 조회는 됐지만 도착 예정 차량이 없음(첫차 전, 막차 후 등)
+ * - [UNSUPPORTED_AREA] 서울 밖 정류장, [MATCH_FAILED] 정류소 대조 실패
+ */
+enum class ArrivalStatus { REALTIME, TIMETABLE, NO_ARRIVALS, UNSUPPORTED_AREA, MATCH_FAILED }
 
-/** 승차 전 실시간 도착 정보(FR-03). 항상 기준 시각과 함께 표시한다(NFR-03). */
+/**
+ * 승차 전 도착 정보(FR-03). 항상 기준 시각과 함께 표시한다(NFR-03).
+ * [ArrivalStatus.NO_ARRIVALS] 면 [firstMinutes], [secondMinutes] 가 null 이다.
+ */
 data class ArrivalInfo(
     val routeLabel: String,
     val firstMinutes: Int?,
@@ -35,12 +45,29 @@ sealed interface ArrivalState {
     /** S-04-3 서울 밖 정류장([ArrivalStatus.UNSUPPORTED_AREA]) 또는 정류소 대조 실패([ArrivalStatus.MATCH_FAILED]). 안내는 그대로 계속 */
     data class Unavailable(val status: ArrivalStatus) : ArrivalState
 
-    /** S-04-4 조회가 연달아 실패. 30초마다 계속 다시 시도한다 */
-    data class Failed(val failures: Int) : ArrivalState
+    /**
+     * S-04-4 조회가 연달아 실패. 30초마다 계속 다시 시도한다.
+     * [timetable] 은 지하철 시간표로 찾은 다음 열차. 버스이거나 시간표도 못 받으면 null
+     */
+    data class Failed(val failures: Int, val timetable: NextDeparture? = null) : ArrivalState
 
     /** S-04-5 연결 끊김. 마지막 값을 흐리게 보여 주고, 받은 지 2분이 지나면 [last] 를 비운다 */
     data class Offline(val last: ArrivalInfo?) : ArrivalState
 }
+
+/**
+ * 지하철 시간표(노션 API 리스트의 TimetableItem).
+ * @param available 공공 시간표를 받았는지. false 면 [departures] 가 비어 있다.
+ * @param departures 출발 시각 오름차순
+ */
+data class TimetableItem(
+    val target: SubwayTarget,
+    val available: Boolean,
+    val departures: List<OffsetDateTime>,
+)
+
+/** 시간표 기준 다음 열차: 출발 시각(S-04-4 "다음 열차 14:05")과 그때까지 남은 분(S-05 "약 7분 후") */
+data class NextDeparture(val time: LocalTime, val minutes: Int)
 
 /**
  * 진행 중인 안내 1건. 동시에 하나만 존재한다(FR-02).

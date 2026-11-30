@@ -10,7 +10,11 @@ import com.bloom.core.model.GuideSession
 import com.bloom.core.model.GuideStepType
 import com.bloom.core.model.LatLng
 import com.bloom.core.model.LocationFix
+import com.bloom.core.model.NextDeparture
 import com.bloom.core.model.Segment
+import com.bloom.core.model.SubwayTarget
+import com.bloom.core.model.TimetableItem
+import com.bloom.core.model.TransitMatchStatus
 import com.bloom.core.network.NetworkMonitor
 import com.bloom.data.repository.GuideSessionRepository
 import com.bloom.data.repository.TransitRepository
@@ -23,6 +27,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Duration
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -48,6 +56,7 @@ class ArrivalUpdates @Inject constructor(
     suspend fun run(fixes: Flow<LocationFix?>) {
         ArrivalPolling(
             fetch = transitRepository::arrivals,
+            fetchTimetable = transitRepository::timetable,
             publish = guideSessionRepository::updateArrival,
             now = clock::now,
         ).run(
@@ -63,7 +72,7 @@ class ArrivalUpdates @Inject constructor(
  * 재탐색으로 안내가 새로 시작되면 승차 구간이 같아도 다른 대상으로 보고 조회를 처음부터 다시 한다
  * (새 안내는 도착 카드가 비어 있는 채로 시작하므로).
  */
-internal data class ArrivalTarget(val segment: Segment, val guideId: Long)
+internal data class ArrivalQuery(val segment: Segment, val guideId: Long)
 
 /**
  * 지금 도착 정보를 조회할 대상. 없으면 null.
@@ -73,20 +82,20 @@ internal data class ArrivalTarget(val segment: Segment, val guideId: Long)
  * [active] 는 지금 조회 중인 대상. 한 번 시작하면 위치가 500m 언저리에서 흔들려도 그 승차 전까지 계속한다
  * (흔들릴 때마다 카드가 사라졌다 나타나고 조회를 새로 하지 않게).
  */
-internal fun arrivalTarget(session: GuideSession, here: LatLng?, active: ArrivalTarget?): ArrivalTarget? {
+internal fun arrivalTarget(session: GuideSession, here: LatLng?, active: ArrivalQuery?): ArrivalQuery? {
     val step = session.currentStep
     val segment = when (step.type) {
         GuideStepType.WAIT_BOARDING -> step.segment
         GuideStepType.WALK -> {
             val next = upcomingBoarding(session) ?: return null
-            val target = ArrivalTarget(next, session.guideId)
+            val target = ArrivalQuery(next, session.guideId)
             if (target == active) return target
-            val boardingPoint = next.path.firstOrNull() ?: return null // 좌표가 없으면 승차 대기 단계에서만 조회
+            val boardingPoint = next.boardingPoint ?: return null // 좌표가 없으면 승차 대기 단계에서만 조회
             next.takeIf { here != null && Geo.distanceMeters(here, boardingPoint) <= GuideThresholds.ARRIVAL_INFO_START_METERS }
         }
         else -> null
     }
-    return segment?.let { ArrivalTarget(it, session.guideId) }
+    return segment?.let { ArrivalQuery(it, session.guideId) }
 }
 
 /** 도보 이동 단계라면 바로 다음 승차 대기 구간, 승차 대기 단계라면 그 구간. 카드의 '다음 열차·다음 버스' 글자에도 쓴다. */
@@ -99,9 +108,9 @@ internal fun upcomingBoarding(session: GuideSession): Segment? {
     }
 }
 
-internal fun arrivalTargets(sessions: Flow<GuideSession?>, fixes: Flow<LocationFix?>): Flow<ArrivalTarget?> =
+internal fun arrivalTargets(sessions: Flow<GuideSession?>, fixes: Flow<LocationFix?>): Flow<ArrivalQuery?> =
     combine(sessions, fixes, ::Pair)
-        .runningFold(null as ArrivalTarget?) { active, (session, fix) ->
+        .runningFold(null as ArrivalQuery?) { active, (session, fix) ->
             session?.let { arrivalTarget(it, fix?.position, active) }
         }
         .distinctUntilChanged()
@@ -109,28 +118,39 @@ internal fun arrivalTargets(sessions: Flow<GuideSession?>, fixes: Flow<LocationF
 /**
  * 조회 순서와 카드 상태 전환(UI 설계서 4.2 S-04-1~5). 안드로이드와 무관해 가상 시간으로 단위 테스트한다.
  * - 대상이 생기면 '확인 중' → 30초마다 조회. 대상이 바뀌면(재탐색 포함) 처음부터, 없어지면 카드를 지우고 멈춘다
- * - 3초 넘게 걸리거나 실패하면 1회 실패. 3회 연달아 실패하면 오류 카드, 그 뒤에도 30초마다 다시 시도
- * - 미제공 지역·대조 실패는 다시 물어도 같으므로 조회를 멈춘다
+ * - 3초 넘게 걸리거나 실패하면 1회 실패. 3회 연달아 실패하면 오류 카드, 그 뒤에도 30초마다 다시 시도.
+ *   지하철이면 오류 카드에 시간표 기준 다음 열차를 함께 보여 준다
+ * - 시간표 기준 값([ArrivalStatus.TIMETABLE]), 도착 예정 없음([ArrivalStatus.NO_ARRIVALS])도 정상 응답이라 계속 조회한다
+ * - 미제공 지역·대조 실패는 다시 물어도 같으므로 조회를 멈춘다.
+ *   단 지하철 시간표 대상이 있으면 실시간 대신 시간표로 보여 준다(분석서: 서울 밖 역은 시간표로 대체)
  * - 연결이 끊기면 마지막 값을 흐리게 두고 받은 지 2분 뒤 숨김. 연결되면 바로 다시 조회
+ *
+ * [now] 는 간격·시간 초과용 경과 시간, [wallClock] 은 시간표와 비교할 실제 시각(서울).
  */
 internal class ArrivalPolling(
     private val fetch: suspend (Segment) -> Result<ArrivalInfo>,
+    private val fetchTimetable: suspend (SubwayTarget) -> Result<TimetableItem>,
     private val publish: (ArrivalState?) -> Unit,
     private val now: () -> Long,
+    private val wallClock: () -> ZonedDateTime = { ZonedDateTime.now(SEOUL) },
 ) {
-    private var target: ArrivalTarget? = null
+    private var target: ArrivalQuery? = null
     private var state: ArrivalState? = null
     private var last: ArrivalInfo? = null
     private var lastReceivedAt = 0L
     private var failures = 0
 
-    suspend fun run(targets: Flow<ArrivalTarget?>, online: Flow<Boolean>, retries: Flow<Unit>) {
+    /** 지금 대상의 시간표. 시간표는 하루 동안 바뀌지 않으므로 한 번 받으면 다시 묻지 않는다 */
+    private var departures: List<OffsetDateTime>? = null
+
+    suspend fun run(targets: Flow<ArrivalQuery?>, online: Flow<Boolean>, retries: Flow<Unit>) {
         combine(targets.distinctUntilChanged(), online.distinctUntilChanged(), ::Pair).collectLatest { (newTarget, isOnline) ->
             if (newTarget != target) {
                 target = newTarget
                 state = null
                 last = null
                 failures = 0
+                departures = null
             }
             when {
                 newTarget == null -> set(null)
@@ -151,6 +171,14 @@ internal class ArrivalPolling(
     }
 
     private suspend fun poll(segment: Segment, retries: Flow<Unit>) {
+        val transit = segment.transit
+        val timetableTarget = transit?.timetableTarget
+        // 대조에 실패한 구간은 실시간을 물을 대상이 없다. 시간표도 없으면 미제공으로 끝
+        val realtime = transit == null || transit.matchStatus == TransitMatchStatus.MATCHED
+        if (!realtime && timetableTarget == null) {
+            set(ArrivalState.Unavailable(transit!!.matchStatus.toArrivalStatus()))
+            return
+        }
         when (state) {
             is ArrivalState.Unavailable -> return
             null, is ArrivalState.Offline -> set(last?.takeIf { isFresh() }?.let { ArrivalState.Live(it) } ?: ArrivalState.Loading)
@@ -158,19 +186,29 @@ internal class ArrivalPolling(
         }
         while (true) {
             val startedAt = now()
-            val info = withTimeoutOrNull(GuideThresholds.ARRIVAL_TIMEOUT_MILLIS) { fetch(segment).getOrNull() }
+            val info = withTimeoutOrNull(GuideThresholds.ARRIVAL_TIMEOUT_MILLIS) {
+                if (realtime) fetch(segment).getOrNull() else timetableInfo(segment, timetableTarget!!)
+            }
             when (info?.status) {
-                null, ArrivalStatus.ERROR -> {
+                null -> {
                     failures++
-                    if (failures >= GuideThresholds.ARRIVAL_MAX_FAILURES) set(ArrivalState.Failed(failures))
+                    if (failures >= GuideThresholds.ARRIVAL_MAX_FAILURES) {
+                        val next = timetableTarget?.let { withTimeoutOrNull(GuideThresholds.ARRIVAL_TIMEOUT_MILLIS) { nextDepartures(it) } }
+                        set(ArrivalState.Failed(failures, next?.firstOrNull()?.let(::toNextDeparture)))
+                    }
                 }
-                ArrivalStatus.OK -> {
+                ArrivalStatus.REALTIME, ArrivalStatus.TIMETABLE, ArrivalStatus.NO_ARRIVALS -> {
                     failures = 0
                     last = info
                     lastReceivedAt = now()
                     set(ArrivalState.Live(info))
                 }
                 ArrivalStatus.UNSUPPORTED_AREA, ArrivalStatus.MATCH_FAILED -> {
+                    if (timetableTarget != null && realtime) {
+                        // 실시간 대신 시간표로 이어서 보여 준다
+                        poll(segment.copy(transit = transit!!.copy(matchStatus = info.status.toMatchStatus())), retries)
+                        return
+                    }
                     set(ArrivalState.Unavailable(info.status))
                     return
                 }
@@ -180,6 +218,36 @@ internal class ArrivalPolling(
         }
     }
 
+    /** 시간표로 만든 도착 정보. 시간표를 못 받으면 null(1회 실패) */
+    private suspend fun timetableInfo(segment: Segment, target: SubwayTarget): ArrivalInfo? {
+        val next = nextDepartures(target) ?: return null
+        val base = wallClock()
+        return ArrivalInfo(
+            routeLabel = segment.label,
+            firstMinutes = next.getOrNull(0)?.let { minutesUntil(it) },
+            secondMinutes = next.getOrNull(1)?.let { minutesUntil(it) },
+            baseTime = base.toLocalTime().withSecond(0).withNano(0),
+            status = if (next.isEmpty()) ArrivalStatus.NO_ARRIVALS else ArrivalStatus.TIMETABLE,
+        )
+    }
+
+    /** 지금 이후 출발 시각들. 시간표를 못 받으면 null, 남은 열차가 없으면 빈 목록 */
+    private suspend fun nextDepartures(target: SubwayTarget): List<OffsetDateTime>? {
+        val all = departures ?: fetchTimetable(target).getOrNull()
+            ?.takeIf { it.available }
+            ?.departures
+            ?.also { departures = it }
+            ?: return null
+        val base = wallClock().toOffsetDateTime()
+        return all.filter { it.isAfter(base) }
+    }
+
+    private fun minutesUntil(time: OffsetDateTime): Int =
+        Duration.between(wallClock().toOffsetDateTime(), time).toMinutes().toInt()
+
+    private fun toNextDeparture(time: OffsetDateTime) =
+        NextDeparture(time.atZoneSameInstant(SEOUL).toLocalTime().withSecond(0).withNano(0), minutesUntil(time))
+
     private fun isFresh() = now() - lastReceivedAt < GuideThresholds.ARRIVAL_STALE_MILLIS
 
     private fun set(value: ArrivalState?) {
@@ -187,3 +255,11 @@ internal class ArrivalPolling(
         publish(value)
     }
 }
+
+private val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
+
+private fun TransitMatchStatus.toArrivalStatus() =
+    if (this == TransitMatchStatus.UNSUPPORTED_AREA) ArrivalStatus.UNSUPPORTED_AREA else ArrivalStatus.MATCH_FAILED
+
+private fun ArrivalStatus.toMatchStatus() =
+    if (this == ArrivalStatus.UNSUPPORTED_AREA) TransitMatchStatus.UNSUPPORTED_AREA else TransitMatchStatus.MATCH_FAILED

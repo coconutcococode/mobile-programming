@@ -12,6 +12,7 @@ import com.bloom.core.model.PlaceLimits
 import com.bloom.core.model.RouteCandidate
 import com.bloom.core.model.Segment
 import com.bloom.core.model.SubwayTarget
+import com.bloom.core.model.TimetableItem
 import com.bloom.core.model.TransitDetail
 import com.bloom.core.model.TransitMatchStatus
 import com.bloom.core.model.TransitMode
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -205,8 +207,17 @@ class FakeTransitRepository @Inject constructor() : TransitRepository {
                 firstMinutes = 2,
                 secondMinutes = 7,
                 baseTime = LocalTime.now().withSecond(0).withNano(0),
-                status = ArrivalStatus.OK,
+                status = ArrivalStatus.REALTIME,
             ),
+        )
+    }
+
+    /** 지금부터 3분 뒤 첫차, 5분 간격으로 2시간 */
+    override suspend fun timetable(target: SubwayTarget): Result<TimetableItem> {
+        delay(FAKE_LATENCY_MILLIS)
+        val first = OffsetDateTime.now().withSecond(0).withNano(0).plusMinutes(3)
+        return Result.success(
+            TimetableItem(target = target, available = true, departures = List(24) { first.plusMinutes(5L * it) }),
         )
     }
 }
