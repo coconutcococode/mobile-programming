@@ -173,14 +173,14 @@ class GuideEngine(
                 val next = steps.getOrNull(progress.stepIndex + 1)
                 when (next?.type) {
                     GuideStepType.ARRIVED -> false
-                    GuideStepType.WAIT_BOARDING -> next.segment?.boardingPoint() == null
+                    GuideStepType.WAIT_BOARDING -> next.segment?.boardingPoint == null
                     else -> true // 도보 다음에 넘어갈 목표가 없는 단계가 오면(정상 단계 목록에선 없음) 수동으로
                 }
             }
             // 지하철은 승차 버튼·시간으로 넘어가므로 좌표가 없어도 된다
-            GuideStepType.WAIT_BOARDING -> segment.isBus() && segment!!.boardingPoint() == null
+            GuideStepType.WAIT_BOARDING -> segment.isBus() && segment!!.boardingPoint == null
             GuideStepType.RIDING, GuideStepType.WAIT_ALIGHTING ->
-                (segment.isBus() && segment!!.alightingPoint() == null) ||
+                (segment.isBus() && segment!!.alightingPoint == null) ||
                     // 소요 시간을 모르는 지하철은 시간 추정을 못 하므로 손으로 넘긴다
                     (segment.isSubway() && !segment.isTimedSubway())
             GuideStepType.ALIGHTED, GuideStepType.ARRIVED -> false
@@ -201,7 +201,7 @@ class GuideEngine(
     fun shouldFetchArrivals(progress: GuideProgress, position: LatLng): Boolean {
         val boardingPoint = when (currentStep(progress).type) {
             GuideStepType.WALK -> nextBoardingPoint(progress.stepIndex)
-            GuideStepType.WAIT_BOARDING -> currentStep(progress).segment?.boardingPoint()
+            GuideStepType.WAIT_BOARDING -> currentStep(progress).segment?.boardingPoint
             else -> null
         } ?: return false
         return Geo.distanceMeters(position, boardingPoint) <= GuideThresholds.ARRIVAL_INFO_START_METERS
@@ -218,18 +218,18 @@ class GuideEngine(
                 when (next?.type) {
                     GuideStepType.ARRIVED ->
                         Geo.distanceMeters(position, destination) <= GuideThresholds.DESTINATION_ARRIVED_METERS
-                    GuideStepType.WAIT_BOARDING -> next.segment?.boardingPoint()
+                    GuideStepType.WAIT_BOARDING -> next.segment?.boardingPoint
                         ?.let { Geo.distanceMeters(position, it) <= GuideThresholds.BOARDING_APPROACH_METERS } == true
                     else -> false
                 }
             }
             // 지하철 승차는 '승차' 버튼 시각으로 판단 (다음 열차 출발 시각은 서버 정보 연결 후)
-            GuideStepType.WAIT_BOARDING -> segment.isBus() && segment!!.boardingPoint()
+            GuideStepType.WAIT_BOARDING -> segment.isBus() && segment!!.boardingPoint
                 ?.let { Geo.distanceMeters(position, it) >= GuideThresholds.BUS_DEPARTED_METERS } == true
-            GuideStepType.RIDING -> segment.isBus() && segment!!.alightingPoint()
+            GuideStepType.RIDING -> segment.isBus() && segment!!.alightingPoint
                 ?.let { Geo.distanceMeters(position, it) <= GuideThresholds.BUS_ALIGHT_SOON_METERS } == true
             GuideStepType.WAIT_ALIGHTING -> {
-                val point = segment?.alightingPoint() ?: return false
+                val point = segment?.alightingPoint ?: return false
                 val distance = Geo.distanceMeters(position, point)
                 if (segment.isBus()) {
                     distance <= GuideThresholds.BUS_ALIGHTED_METERS
@@ -271,7 +271,7 @@ class GuideEngine(
     }
 
     private fun nextBoardingPoint(stepIndex: Int): LatLng? =
-        steps.getOrNull(stepIndex + 1)?.takeIf { it.type == GuideStepType.WAIT_BOARDING }?.segment?.boardingPoint()
+        steps.getOrNull(stepIndex + 1)?.takeIf { it.type == GuideStepType.WAIT_BOARDING }?.segment?.boardingPoint
 
     private fun perStopMillis(segment: Segment): Long = segment.durationMinutes * 60_000L / segment.stopsOrOne()
 
@@ -290,5 +290,3 @@ private fun Segment?.isSubway() = this?.mode == TransitMode.SUBWAY
 private fun Segment?.isTimedSubway() = isSubway() && this!!.durationMinutes > 0
 private fun Segment?.isBus() = this?.mode == TransitMode.BUS
 private fun Segment.stopsOrOne() = stopCount.coerceAtLeast(1)
-private fun Segment.boardingPoint(): LatLng? = path.firstOrNull()
-private fun Segment.alightingPoint(): LatLng? = path.lastOrNull()
