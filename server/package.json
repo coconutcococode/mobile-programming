@@ -4,11 +4,13 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "predev": "npm run db:generate",
+    "prebuild": "npm run db:generate",
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "tsc-watch -p tsconfig.json --onSuccess \"node dist/main.js\"",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
-    "db:generate": "prisma generate",
+    "db:generate": "prisma generate --config prisma7.config.ts",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy"
   },
@@ -17,6 +19,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@hyunbinseo/holidays-kr": "5.2027.2",
     "@nestjs/axios": "4.0.1",
     "@nestjs/common": "11.2.12",
     "@nestjs/core": "11.2.12",
