@@ -11,6 +11,8 @@ import com.bloom.data.fake.FakeTransitRepository
 import com.bloom.data.local.RoomRecentDestinationRepository
 import com.bloom.data.remote.FirebaseAuthRepository
 import com.bloom.data.remote.RemotePlaceRepository
+import com.bloom.data.remote.RemoteRouteRepository
+import com.bloom.data.remote.RemoteTransitRepository
 import com.bloom.data.repository.AuthRepository
 import com.bloom.data.repository.FavoriteRepository
 import com.bloom.data.repository.GuideSessionRepository
@@ -35,12 +37,6 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class DataModule {
-
-    @Binds
-    abstract fun bindRouteRepository(impl: FakeRouteRepository): RouteRepository
-
-    @Binds
-    abstract fun bindTransitRepository(impl: FakeTransitRepository): TransitRepository
 
     @Binds
     abstract fun bindFavoriteRepository(impl: FakeFavoriteRepository): FavoriteRepository
@@ -74,6 +70,22 @@ abstract class DataModule {
             remote: Provider<RemotePlaceRepository>,
             fake: Provider<FakePlaceRepository>,
         ): PlaceRepository = if (BuildConfig.USE_SERVER_API) remote.get() else fake.get()
+
+        /** 경로 후보(N01). 장소와 같이 USE_SERVER_API 로 서버와 가짜 데이터를 고름 */
+        @Provides
+        @Singleton
+        fun provideRouteRepository(
+            remote: Provider<RemoteRouteRepository>,
+            fake: Provider<FakeRouteRepository>,
+        ): RouteRepository = if (BuildConfig.USE_SERVER_API) remote.get() else fake.get()
+
+        /** 실시간 도착(T01) · 지하철 시간표(T02) */
+        @Provides
+        @Singleton
+        fun provideTransitRepository(
+            remote: Provider<RemoteTransitRepository>,
+            fake: Provider<FakeTransitRepository>,
+        ): TransitRepository = if (BuildConfig.USE_SERVER_API) remote.get() else fake.get()
 
         @Provides
         fun provideAuthTokenProvider(authRepository: AuthRepository): AuthTokenProvider =
