@@ -1,6 +1,9 @@
 package com.bloom
 
 import com.bloom.core.model.Favorite
+import com.bloom.core.model.LatLng
+import com.bloom.core.model.PlaceCategory
+import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.model.RecentDestination
 import com.bloom.feature.home.ResumeTarget
 import com.bloom.feature.home.resumeTargetOf
@@ -41,14 +44,24 @@ class InterruptedGuideTest {
 
     @Test
     fun `다시 안내 이름은 최근 목적지 검색어, 즐겨찾기 별칭, 이전 목적지 순으로 고른다`() {
+        val nearbyCenter = LatLng(37.557, 126.924)
         val recents = listOf(RecentDestination("p1", "홍대입구역"))
         val favorites = listOf(
             Favorite(id = "f1", placeId = "p1", alias = "약속 장소", searchKeyword = "홍대", address = ""),
-            Favorite(id = "f2", placeId = "p2", alias = "학교", searchKeyword = "", address = ""),
+            Favorite(
+                id = "f2", placeId = "p2", alias = "학교", searchKeyword = "", address = "",
+                category = PlaceCategory.CAFE, center = nearbyCenter,
+            ),
         )
-        assertEquals(ResumeTarget("p1", "홍대입구역", "홍대입구역"), resumeTargetOf("p1", recents, favorites))
-        // 검색 없이 저장한 즐겨찾기는 검색어 없음
-        assertEquals(ResumeTarget("p2", "학교", null), resumeTargetOf("p2", recents, favorites))
-        assertEquals(ResumeTarget("p3", "이전 목적지", null), resumeTargetOf("p3", recents, favorites))
+        assertEquals(
+            ResumeTarget("p1", "홍대입구역", PlaceSearchCondition(query = "홍대입구역")),
+            resumeTargetOf("p1", recents, favorites),
+        )
+        // 주변에서 저장한 즐겨찾기는 카테고리 + 중심으로 다시 찾음
+        assertEquals(
+            ResumeTarget("p2", "학교", PlaceSearchCondition(category = PlaceCategory.CAFE, center = nearbyCenter)),
+            resumeTargetOf("p2", recents, favorites),
+        )
+        assertEquals(ResumeTarget("p3", "이전 목적지", PlaceSearchCondition.None), resumeTargetOf("p3", recents, favorites))
     }
 }

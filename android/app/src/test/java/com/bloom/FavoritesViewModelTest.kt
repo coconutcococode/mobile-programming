@@ -4,6 +4,7 @@ import android.content.Context
 import com.bloom.core.designsystem.UiState
 import com.bloom.core.model.Favorite
 import com.bloom.core.model.Place
+import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.model.UserAccount
 import com.bloom.data.repository.AuthRepository
 import com.bloom.data.repository.FavoriteRepository
@@ -55,7 +56,8 @@ class FavoritesViewModelTest {
         val renamed = mutableListOf<Pair<String, String>>()
         val deleted = mutableListOf<String>()
         override fun observeFavorites(): Flow<List<Favorite>> = list
-        override suspend fun add(place: Place, alias: String): Result<Favorite> = error("사용 안 함")
+        override suspend fun add(place: Place, alias: String, condition: PlaceSearchCondition): Result<Favorite> =
+            error("사용 안 함")
         override suspend fun rename(favoriteId: String, alias: String): Result<Unit> {
             renamed += favoriteId to alias
             return if (fail) Result.failure(IOException("offline")) else Result.success(Unit)

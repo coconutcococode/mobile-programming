@@ -21,7 +21,14 @@ data class Favorite(
     val searchKeyword: String,
     val address: String,
     val syncState: SyncState = SyncState.SYNCED,
-)
+    /** 주변(카테고리)에서 저장했을 때의 재검색 조건. 중심은 약 100m 로 반올림한 값(PlaceSearchCondition.forStorage) */
+    val category: PlaceCategory? = null,
+    val center: LatLng? = null,
+) {
+    /** 이 즐겨찾기 장소를 다시 찾는 조건(#14). 검색어가 있으면 검색어, 없으면 카테고리 + 중심 */
+    val searchCondition: PlaceSearchCondition
+        get() = PlaceSearchCondition(searchKeyword.ifBlank { null }, category, center)
+}
 
 object FavoriteLimits {
     const val MAX_COUNT = 50

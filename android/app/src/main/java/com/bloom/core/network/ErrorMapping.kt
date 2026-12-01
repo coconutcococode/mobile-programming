@@ -1,6 +1,7 @@
 package com.bloom.core.network
 
 import com.bloom.core.model.AppError
+import com.bloom.core.model.PlaceNotFoundException
 import com.bloom.core.network.dto.ApiResponse
 import retrofit2.HttpException
 import java.io.IOException
@@ -29,6 +30,7 @@ fun Throwable.toAppError(): AppError = when (this) {
         else -> AppError.Server(code())
     }
     is ApiException -> AppError.Server(null)
+    is PlaceNotFoundException -> AppError.NotFound
     is IOException -> AppError.Offline
     else -> AppError.Unknown(this)
 }

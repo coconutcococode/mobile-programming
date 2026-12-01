@@ -9,6 +9,7 @@ import com.bloom.core.model.LatLng
 import com.bloom.core.model.LocationFix
 import com.bloom.core.model.Place
 import com.bloom.core.model.PlaceCategory
+import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.model.RouteCandidate
 import com.bloom.core.model.Segment
 import com.bloom.core.model.SubwayTarget
@@ -26,8 +27,11 @@ interface PlaceRepository {
     /** 자동완성 검색. 최대 10개(PlaceLimits.MAX_AUTOCOMPLETE). */
     suspend fun search(query: String, near: LatLng?): Result<List<Place>>
 
-    /** 장소 상세(S-09). 열 때마다 실시간 조회한다. */
-    suspend fun getPlace(placeId: String): Result<Place>
+    /**
+     * 장소 ID 로 장소 다시 찾기(S-09 재조회, 경로 후보의 목적지). 카카오에는 ID 단건 조회가 없어
+     * [condition] 으로 다시 검색해 같은 ID 를 찾음(#14). 없으면 PlaceNotFoundException
+     */
+    suspend fun findPlace(placeId: String, condition: PlaceSearchCondition): Result<Place>
 
     /** 주변 장소(S-06). 반경 500m, 최대 10개. */
     suspend fun nearby(center: LatLng, category: PlaceCategory): Result<List<Place>>
@@ -55,7 +59,8 @@ interface TransitRepository {
 interface FavoriteRepository {
     /** 로그인 계정의 즐겨찾기. 비로그인이면 빈 목록. */
     fun observeFavorites(): Flow<List<Favorite>>
-    suspend fun add(place: Place, alias: String): Result<Favorite>
+    /** [condition]: 장소를 고른 화면의 재검색 조건(#14). 장소 ID 와 함께 저장해 나중에 다시 찾을 때 사용 */
+    suspend fun add(place: Place, alias: String, condition: PlaceSearchCondition): Result<Favorite>
     suspend fun rename(favoriteId: String, alias: String): Result<Unit>
     suspend fun delete(favoriteId: String): Result<Unit>
 }

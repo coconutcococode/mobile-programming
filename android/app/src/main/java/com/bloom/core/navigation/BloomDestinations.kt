@@ -10,6 +10,9 @@ import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.bloom.core.model.LatLng
+import com.bloom.core.model.PlaceCategory
+import com.bloom.core.model.PlaceSearchCondition
 import kotlinx.serialization.Serializable
 
 // 화면 번호는 UI 설계서 1.2 전체 화면 목록 기준.
@@ -25,15 +28,28 @@ import kotlinx.serialization.Serializable
 @Serializable data object SearchRoute
 
 /**
- * S-02 경로 후보 목록. 목적지는 장소 ID 로 넘기고 화면에서 다시 조회한다.
- * @param searchQuery 사용자가 직접 입력한 검색어(검색 · 최근 목적지 · 즐겨찾기에서 올 때). 지도 핀 · 주변에서 오면 null.
- *  즐겨찾기 '검색어' 칸에는 장소 이름이 아니라 이 값만 저장한다(NFR-11, 팀 합의 11/22) → 역할B 저장 때 사용.
+ * S-02 경로 후보 목록. 목적지는 장소 ID 와 재검색 조건(#14)으로 넘기고 화면에서 다시 찾는다.
+ * 재검색 조건은 화면 이동 인자로 넘길 수 있는 기본 타입으로 나눠 둠([condition] 으로 합쳐 읽음).
+ * @param searchQuery 사용자가 직접 입력한 검색어(검색 · 최근 목적지 · 검색으로 저장한 즐겨찾기에서 올 때).
+ *  즐겨찾기 '검색어' 칸에는 장소 이름이 아니라 이 값만 저장한다(NFR-11).
+ * @param category, centerLatitude, centerLongitude 주변(카테고리)에서 고른 장소의 카테고리와 검색 중심. 지도 예시 핀은 모두 null
  */
 @Serializable data class RouteCandidatesRoute(
     val destinationPlaceId: String,
     val destinationName: String,
     val searchQuery: String? = null,
-)
+    val category: PlaceCategory? = null,
+    val centerLatitude: Double? = null,
+    val centerLongitude: Double? = null,
+) {
+    constructor(destinationPlaceId: String, destinationName: String, condition: PlaceSearchCondition) : this(
+        destinationPlaceId, destinationName, condition.query, condition.category,
+        condition.center?.latitude, condition.center?.longitude,
+    )
+
+    val condition: PlaceSearchCondition
+        get() = searchCondition(searchQuery, category, centerLatitude, centerLongitude)
+}
 
 /** S-03 경로 상세. 후보는 메모리(RouteRepository)에 있으므로 ID 만 넘긴다. */
 @Serializable data class RouteDetailRoute(val candidateId: String)
@@ -44,7 +60,20 @@ import kotlinx.serialization.Serializable
     val destinationPlaceId: String? = null,
     val destinationName: String? = null,
     val searchQuery: String? = null,
-)
+    val category: PlaceCategory? = null,
+    val centerLatitude: Double? = null,
+    val centerLongitude: Double? = null,
+) {
+    val condition: PlaceSearchCondition
+        get() = searchCondition(searchQuery, category, centerLatitude, centerLongitude)
+}
+
+private fun searchCondition(query: String?, category: PlaceCategory?, latitude: Double?, longitude: Double?) =
+    PlaceSearchCondition(
+        query = query,
+        category = category,
+        center = if (latitude != null && longitude != null) LatLng(latitude, longitude) else null,
+    )
 @Serializable data object DataSourceRoute         // S-08-I1 데이터 출처
 
 enum class TopLevelTab(

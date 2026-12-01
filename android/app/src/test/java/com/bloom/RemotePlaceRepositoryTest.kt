@@ -3,10 +3,13 @@ package com.bloom
 import com.bloom.core.model.AppError
 import com.bloom.core.model.LatLng
 import com.bloom.core.model.PlaceCategory
+import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.network.BloomApi
 import com.bloom.core.network.NetworkModule
 import com.bloom.core.network.dto.ApiResponse
+import com.bloom.core.network.dto.LocationDto
 import com.bloom.core.network.dto.NearbyRequestDto
+import com.bloom.core.network.dto.PlaceDetailDto
 import com.bloom.core.network.dto.PlaceListDto
 import com.bloom.core.network.toAppError
 import com.bloom.data.fake.FakePlaceRepository
@@ -14,12 +17,15 @@ import com.bloom.data.fake.SamplePlaces
 import com.bloom.data.remote.RemotePlaceRepository
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import retrofit2.HttpException
+import retrofit2.Response
 
-/** 서버 장소 저장소: 검색 · 주변 요청 값, 응답 변환, 결과에서 장소 다시 찾기, 실패 전달 */
+/** 서버 장소 저장소: 검색 · 주변 요청 값, 응답 변환, 재검색 조건으로 장소 다시 찾기(#14, P02), 실패 전달 */
 class RemotePlaceRepositoryTest {
 
     private val json = NetworkModule.provideJson()
@@ -28,6 +34,15 @@ class RemotePlaceRepositoryTest {
     private class RecordingApi(private val json: Json, var body: String) : BloomApi {
         val requests = mutableListOf<Triple<String, Double?, Double?>>()
         val nearbyBodies = mutableListOf<NearbyRequestDto>()
+        val detailRequests = mutableListOf<List<Any?>>()
+
+        /** null 이면 상세 조회가 404(PLACE_NOT_FOUND) */
+        var detailBody: String? = null
+        override suspend fun placeDetail(placeId: String, query: String, latitude: Double?, longitude: Double?): ApiResponse<PlaceDetailDto> {
+            detailRequests += listOf(placeId, query, latitude, longitude)
+            val body = detailBody ?: throw HttpException(Response.error<Any>(404, "{}".toResponseBody()))
+            return json.decodeFromString(body)
+        }
         override suspend fun searchPlaces(query: String, latitude: Double?, longitude: Double?): ApiResponse<PlaceListDto> {
             requests += Triple(query, latitude, longitude)
             return json.decodeFromString(body)
@@ -79,8 +94,8 @@ class RemotePlaceRepositoryTest {
         val repo = RemotePlaceRepository(RecordingApi(json, seoulStation), FakePlaceRepository())
         repo.search("서울역", null)
 
-        assertEquals("서울역", repo.getPlace("8121").getOrThrow().name)
-        assertEquals(SamplePlaces.HongdaeStreet, repo.getPlace(SamplePlaces.HongdaeStreet.id).getOrThrow())
+        assertEquals("서울역", repo.findPlace("8121", PlaceSearchCondition.None).getOrThrow().name)
+        assertEquals(SamplePlaces.HongdaeStreet, repo.findPlace(SamplePlaces.HongdaeStreet.id, PlaceSearchCondition.None).getOrThrow())
     }
 
     @Test
@@ -92,7 +107,7 @@ class RemotePlaceRepositoryTest {
         api.body = """{"success":true,"data":{"items":[]},"meta":{"requestId":"r2","timestamp":"2026-12-01T10:00:01.000Z"}}"""
         repo.search("없는 곳", null)
 
-        assertTrue(repo.getPlace("8121").isFailure)
+        assertEquals(AppError.NotFound, repo.findPlace("8121", PlaceSearchCondition.None).exceptionOrNull()?.toAppError())
     }
 
     @Test
@@ -130,7 +145,42 @@ class RemotePlaceRepositoryTest {
         api.body = seoulStation
         repo.search("서울역", null)
 
-        assertEquals("동네 카페", repo.getPlace("5001").getOrThrow().name)
-        assertEquals("서울역", repo.getPlace("8121").getOrThrow().name)
+        assertEquals("동네 카페", repo.findPlace("5001", PlaceSearchCondition.None).getOrThrow().name)
+        assertEquals("서울역", repo.findPlace("8121", PlaceSearchCondition.None).getOrThrow().name)
+    }
+
+    @Test
+    fun `검색어 조건이면 상세 API 에 장소 ID, 검색어, 중심을 보내 다시 찾는다`() = runTest {
+        val api = RecordingApi(json, seoulStation)
+        api.detailBody = """
+            {"success":true,"data":{"place":{"source":"KAKAO","placeId":"8121","name":"서울역",
+             "location":{"latitude":37.5547,"longitude":126.9707}}},"meta":{"requestId":"d1","timestamp":"t"}}
+        """.trimIndent()
+        val repo = RemotePlaceRepository(api, FakePlaceRepository())
+
+        val place = repo.findPlace("8121", PlaceSearchCondition(query = "서울역", center = LatLng(37.555, 126.971))).getOrThrow()
+
+        assertEquals("서울역", place.name)
+        assertEquals(listOf<Any?>("8121", "서울역", 37.555, 126.971), api.detailRequests.single())
+    }
+
+    @Test
+    fun `상세 API 가 같은 장소를 못 찾으면 장소 없음으로 안내한다`() = runTest {
+        val repo = RemotePlaceRepository(RecordingApi(json, seoulStation), FakePlaceRepository())
+        val result = repo.findPlace("8121", PlaceSearchCondition(query = "서울역"))
+        assertEquals(AppError.NotFound, result.exceptionOrNull()?.toAppError())
+    }
+
+    @Test
+    fun `카테고리 조건이면 같은 중심과 카테고리로 주변을 다시 조회해 같은 ID 를 찾는다`() = runTest {
+        val api = RecordingApi(json, nearbyCafe)
+        val repo = RemotePlaceRepository(api, FakePlaceRepository())
+        val condition = PlaceSearchCondition(category = PlaceCategory.CAFE, center = LatLng(37.567, 126.978))
+
+        assertEquals("동네 카페", repo.findPlace("5001", condition).getOrThrow().name)
+        assertEquals(NearbyRequestDto(LocationDto(37.567, 126.978), "CAFE", "DISTANCE"), api.nearbyBodies.single())
+        // 다시 조회 결과에 없으면 장소 없음
+        assertEquals(AppError.NotFound, repo.findPlace("9999", condition).exceptionOrNull()?.toAppError())
+        assertTrue(api.detailRequests.isEmpty())
     }
 }

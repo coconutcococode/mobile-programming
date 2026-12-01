@@ -45,6 +45,7 @@ import com.bloom.core.model.LatLng
 import com.bloom.core.model.Place
 import com.bloom.core.model.PlaceCategory
 import com.bloom.core.model.PlaceLimits
+import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.network.NetworkMonitor
 import com.bloom.core.network.toAppError
 import com.bloom.data.repository.AuthRepository
@@ -155,11 +156,16 @@ class NearbyViewModel @Inject constructor(
         _savingPlace.value = null
     }
 
+    /** 지금 목록을 받아 온 조건(#14). 고른 장소를 나중에 다시 찾을 때 같은 카테고리 + 중심으로 다시 조회 */
+    val searchCondition: PlaceSearchCondition
+        get() = PlaceSearchCondition(category = _category.value, center = _center.value)
+
     /** [alias] 는 사용자가 이름 입력 창에 직접 쓴 이름. 카카오 장소 이름은 저장하지 않음(NFR-11) */
     fun save(place: Place, alias: String) {
         _savingPlace.value = null
+        val condition = searchCondition
         viewModelScope.launch {
-            _saveMessage.value = favoriteRepository.add(place, alias = alias)
+            _saveMessage.value = favoriteRepository.add(place, alias = alias, condition = condition)
                 .fold(onSuccess = { "즐겨찾기에 저장했어요" }, onFailure = { "저장하지 못했어요. 다시 시도해 주세요" })
         }
     }
@@ -176,7 +182,7 @@ class NearbyViewModel @Inject constructor(
  */
 @Composable
 fun NearbyScreen(
-    onDirections: (Place) -> Unit,
+    onDirections: (Place, PlaceSearchCondition) -> Unit,
     onLoginClick: () -> Unit,
     viewModel: NearbyViewModel = hiltViewModel(),
 ) {
@@ -236,7 +242,7 @@ fun NearbyScreen(
             // 주변 목록에서 방금 받은 장소라 바로 정상 상태로 표시
             state = UiState.Success(place),
             isLoggedIn = isLoggedIn,
-            onDirections = { viewModel.dismissPlace(); onDirections(it) },
+            onDirections = { viewModel.dismissPlace(); onDirections(it, viewModel.searchCondition) },
             onSave = { viewModel.startSaving(it); viewModel.dismissPlace() },
             onLoginClick = { viewModel.dismissPlace(); onLoginClick() },
             onDismiss = viewModel::dismissPlace,
