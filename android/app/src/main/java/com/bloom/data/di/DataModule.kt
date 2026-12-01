@@ -1,6 +1,7 @@
 package com.bloom.data.di
 
 import android.content.Context
+import com.bloom.BuildConfig
 import com.bloom.core.network.AuthTokenProvider
 import com.bloom.data.fake.FakeAuthRepository
 import com.bloom.data.fake.FakeFavoriteRepository
@@ -9,6 +10,7 @@ import com.bloom.data.fake.FakeRouteRepository
 import com.bloom.data.fake.FakeTransitRepository
 import com.bloom.data.local.RoomRecentDestinationRepository
 import com.bloom.data.remote.FirebaseAuthRepository
+import com.bloom.data.remote.RemotePlaceRepository
 import com.bloom.data.repository.AuthRepository
 import com.bloom.data.repository.FavoriteRepository
 import com.bloom.data.repository.GuideSessionRepository
@@ -33,9 +35,6 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class DataModule {
-
-    @Binds
-    abstract fun bindPlaceRepository(impl: FakePlaceRepository): PlaceRepository
 
     @Binds
     abstract fun bindRouteRepository(impl: FakeRouteRepository): RouteRepository
@@ -65,8 +64,19 @@ abstract class DataModule {
             fake: Provider<FakeAuthRepository>,
         ): AuthRepository = if (FirebaseApp.getApps(context).isNotEmpty()) firebase.get() else fake.get()
 
+        /**
+         * BuildConfig.USE_SERVER_API(local.properties 의 USE_SERVER_API)가 참이면 서버, 아니면 가짜 데이터.
+         * 서버가 배포되기 전에도 가짜 데이터로 모든 화면을 시연할 수 있게 기본값은 가짜
+         */
+        @Provides
+        @Singleton
+        fun providePlaceRepository(
+            remote: Provider<RemotePlaceRepository>,
+            fake: Provider<FakePlaceRepository>,
+        ): PlaceRepository = if (BuildConfig.USE_SERVER_API) remote.get() else fake.get()
+
         @Provides
         fun provideAuthTokenProvider(authRepository: AuthRepository): AuthTokenProvider =
-            AuthTokenProvider { authRepository.idToken() }
+            AuthTokenProvider { forceRefresh -> authRepository.idToken(forceRefresh) }
     }
 }
