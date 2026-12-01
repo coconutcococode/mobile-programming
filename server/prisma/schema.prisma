@@ -158,3 +158,44 @@ model PublicDatasetImport {
 
   @@map("public_dataset_imports")
 }
+
+enum FavoritePlaceSource {
+  KAKAO
+}
+
+enum FavoriteLookupType {
+  SEARCH
+  NEARBY
+}
+
+enum FavoriteNearbyCategory {
+  CAFE
+  CONVENIENCE_STORE
+  RESTAURANT
+  CULTURE
+}
+
+/// 로그인 계정의 장소 ID, 사용자 별칭, 재검색 조건을 보관한다.
+model FavoritePlace {
+  id          String              @id @default(uuid()) @db.Char(36)
+  /// Bloom 액세스 JWT의 sub에 담기는 Firebase UID다.
+  firebaseUid String              @map("firebase_uid") @db.VarChar(128)
+  source      FavoritePlaceSource @default(KAKAO)
+  placeId     String              @map("place_id") @db.VarChar(64)
+  alias       String              @db.VarChar(20)
+  /// 검색어와 주변 카테고리·중심 좌표 중 한 종류를 사용한다.
+  lookupType  FavoriteLookupType  @map("lookup_type")
+
+  searchKeyword   String?                 @map("search_keyword") @db.VarChar(100)
+  nearbyCategory  FavoriteNearbyCategory? @map("nearby_category")
+  /// P03에 사용한 주변 검색 중심을 소수점 셋째 자리까지 반올림한 좌표다.
+  centerLatitude  Decimal?                @map("center_latitude") @db.Decimal(6, 3)
+  centerLongitude Decimal?                @map("center_longitude") @db.Decimal(6, 3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@unique([firebaseUid, source, placeId], map: "uq_favorite_places_account_place")
+  @@index([firebaseUid, updatedAt(sort: Desc)], map: "idx_favorite_places_account_updated")
+  @@map("favorite_places")
+}

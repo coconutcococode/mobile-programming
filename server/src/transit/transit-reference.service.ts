@@ -1,7 +1,7 @@
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
-import { HttpStatus, Injectable, OnModuleDestroy } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { PrismaService } from '../common/database/prisma.module';
 import { ApiHttpException } from '../common/http/api-exception.filter';
-import { PrismaClient } from '../generated/prisma/client';
+import type { PrismaClient } from '../generated/prisma/client';
 import type { TimetableDayType } from './timetable-service-day';
 import type { TimetableSubwayTarget } from './timetable.dto';
 import type { BusArrivalTarget, SubwayArrivalTarget } from './transit.dto';
@@ -37,12 +37,8 @@ export type SubwayReference =
     };
 
 @Injectable()
-export class TransitReferenceService implements OnModuleDestroy {
-  private client?: PrismaClient;
-
-  async onModuleDestroy() {
-    await this.client?.$disconnect();
-  }
+export class TransitReferenceService {
+  constructor(private readonly prisma: PrismaService) {}
 
   async bus({ routeId, stopId, stopSequence }: BusArrivalTarget): Promise<boolean> {
     return this.query(async (db) => {
@@ -197,14 +193,7 @@ export class TransitReferenceService implements OnModuleDestroy {
     unavailableMessage = '대중교통 기준정보를 불러올 수 없습니다.',
   ): Promise<T> {
     try {
-      if (!this.client) {
-        const url = new URL(process.env.DATABASE_URL ?? '');
-        for (const [name, value] of Object.entries({ connectTimeout: '1200', acquireTimeout: '1800' })) {
-          if (!url.searchParams.has(name)) url.searchParams.set(name, value);
-        }
-        this.client = new PrismaClient({ adapter: new PrismaMariaDb(url.toString()) });
-      }
-      return await work(this.client);
+      return await work(this.prisma.client);
     } catch {
       throw new ApiHttpException(HttpStatus.SERVICE_UNAVAILABLE, {
         code: 'SERVICE_UNAVAILABLE', message: unavailableMessage,

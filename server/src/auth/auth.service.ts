@@ -8,10 +8,25 @@ import type { GoogleTokenExchangeData } from './auth.dto';
 
 const firebaseAppName = 'bloom-auth';
 const defaultAccessTokenLifetimeSeconds = 900;
+const accessTokenClaims = { algorithm: 'HS256', issuer: 'bloom-auth', audience: 'bloom-api' } as const;
 const invalidFirebaseTokenCodes = new Set([
   'auth/argument-error', 'auth/invalid-argument', 'auth/invalid-id-token',
   'auth/id-token-revoked', 'auth/user-disabled', 'auth/user-not-found',
 ]);
+
+function bearerToken(authorization?: string): string | null | undefined {
+  const header = authorization?.trim();
+  if (!header || /^Bearer$/i.test(header)) return undefined;
+  return /^Bearer[ \t]+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(header)?.[1] ?? null;
+}
+
+function missingToken() {
+  return new ApiHttpException(HttpStatus.UNAUTHORIZED, { code: 'AUTH_REQUIRED', message: '로그인이 필요합니다.' });
+}
+
+function invalidAccessToken() {
+  return new ApiHttpException(HttpStatus.UNAUTHORIZED, { code: 'INVALID_ACCESS_TOKEN', message: '로그인 정보를 확인해 주세요.' });
+}
 
 function invalidFirebaseToken() {
   return new ApiHttpException(HttpStatus.UNAUTHORIZED, {
@@ -32,14 +47,9 @@ export class AuthService {
   constructor(private readonly jwt: JwtService) {}
 
   async exchangeGoogleToken(authorization?: string): Promise<GoogleTokenExchangeData> {
-    const header = authorization?.trim();
-    if (!header || /^Bearer$/i.test(header)) {
-      throw new ApiHttpException(HttpStatus.UNAUTHORIZED, {
-        code: 'AUTH_REQUIRED', message: '로그인이 필요합니다.',
-      });
-    }
-    const firebaseIdToken = /^Bearer[ \t]+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(header)?.[1];
-    if (!firebaseIdToken) throw invalidFirebaseToken();
+    const firebaseIdToken = bearerToken(authorization);
+    if (firebaseIdToken === undefined) throw missingToken();
+    if (firebaseIdToken === null) throw invalidFirebaseToken();
 
     const decoded = await this.verifyFirebaseIdToken(firebaseIdToken);
     if (decoded.firebase?.sign_in_provider !== 'google.com') {
@@ -59,9 +69,37 @@ export class AuthService {
     }
 
     const accessToken = await this.jwt.signAsync({ sub: decoded.uid, iat }, {
-      secret, algorithm: 'HS256', issuer: 'bloom-auth', audience: 'bloom-api', expiresIn,
+      secret, ...accessTokenClaims, expiresIn,
     });
     return { accessToken, tokenType: 'Bearer', expiresIn, accessTokenExpiresAt: expiresAt.toISOString() };
+  }
+
+  async verifyAccessToken(authorization?: string): Promise<string> {
+    const token = bearerToken(authorization);
+    if (token === undefined) throw missingToken();
+    if (token === null) throw invalidAccessToken();
+
+    const secret = process.env.JWT_ACCESS_SECRET?.trim();
+    if (!secret || Buffer.byteLength(secret) < 32) throw authUnavailable();
+
+    let payload: { sub?: unknown; exp?: unknown };
+    try {
+      payload = await this.jwt.verifyAsync(token, {
+        secret, algorithms: [accessTokenClaims.algorithm], issuer: accessTokenClaims.issuer, audience: accessTokenClaims.audience,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TokenExpiredError') {
+        throw new ApiHttpException(HttpStatus.UNAUTHORIZED, {
+          code: 'ACCESS_TOKEN_EXPIRED', message: '로그인 정보가 만료되었습니다.',
+        });
+      }
+      throw invalidAccessToken();
+    }
+    if (typeof payload.sub !== 'string' || !payload.sub.length || payload.sub.length > 128 ||
+        typeof payload.exp !== 'number' || !Number.isSafeInteger(payload.exp)) {
+      throw invalidAccessToken();
+    }
+    return payload.sub;
   }
 
   private async verifyFirebaseIdToken(token: string): Promise<DecodedIdToken> {

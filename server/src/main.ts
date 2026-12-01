@@ -12,8 +12,9 @@ import { TransitModule } from './transit/transit.module';
 import { RoutesModule } from './routes/routes.module';
 import { bloomBearerScheme, firebaseBearerScheme } from './auth/auth.dto';
 import { AuthModule } from './auth/auth.module';
+import { FavoritesModule } from './favorites/favorites.module';
 
-@Module({ imports: [PlacesModule, TransitModule, RoutesModule, AuthModule], controllers: [HealthController] })
+@Module({ imports: [PlacesModule, TransitModule, RoutesModule, AuthModule, FavoritesModule], controllers: [HealthController] })
 class AppModule {}
 
 async function bootstrap() {
