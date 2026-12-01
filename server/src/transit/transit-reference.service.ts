@@ -9,6 +9,21 @@ import type { BusArrivalTarget, SubwayArrivalTarget } from './transit.dto';
 const directions: Readonly<Record<string, string | undefined>> = { UP: '상행', DOWN: '하행', INNER: '내선', OUTER: '외선' };
 const serviceKinds: Readonly<Record<string, string | undefined>> = { LOCAL: '일반', EXPRESS: '급행' };
 
+// Compare the Seoul arrival direction with the next stop in the imported line 2 timetable.
+const line2LoopDirections: Readonly<Record<string, string | undefined>> = { INNER: '외선', OUTER: '내선' };
+const line2BranchDirections: Readonly<Record<string, string | undefined>> = {
+  'DOWN:0246': '내선', // Seongsu to Sinseol-dong
+  'UP:0211': '외선', // Sinseol-dong to Seongsu
+  'UP:0200': '내선', // Sindorim to Kkachisan
+  'DOWN:0234': '외선', // Kkachisan to Sindorim
+  'DOWN:0247': '외선', // Kkachisan to Dorimcheon
+};
+
+function realtimeDirection(lineId: string, direction: string, terminalStationId: string | null) {
+  if (lineId !== '1002') return directions[direction];
+  return line2LoopDirections[direction] ?? line2BranchDirections[direction + ':' + terminalStationId];
+}
+
 export type SubwayReference =
   | { status: 'UNSUPPORTED_AREA' | 'MATCH_FAILED' }
   | {
@@ -67,7 +82,7 @@ export class TransitReferenceService implements OnModuleDestroy {
       }
 
       const { pattern, station } = reference;
-      const direction = directions[pattern.direction];
+      const direction = realtimeDirection(lineId, pattern.direction, pattern.terminalStationId);
       const serviceKind = serviceKinds[pattern.serviceKind];
       const terminalId = pattern.terminalStation?.realtimeStationId || null;
       const terminalName = pattern.terminalStation?.apiStationName || pattern.terminalStation?.name || null;
