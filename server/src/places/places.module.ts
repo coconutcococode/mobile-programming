@@ -7,5 +7,6 @@ import { PlacesService } from './places.service';
   imports: [HttpModule.register({ timeout: 2000, maxRedirects: 0 })],
   controllers: [PlacesController],
   providers: [PlacesService],
+  exports: [PlacesService],
 })
 export class PlacesModule {}
