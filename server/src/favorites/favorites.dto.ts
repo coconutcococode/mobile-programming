@@ -4,6 +4,7 @@ import { PlaceLocation, placeCategories } from '../places/place-search.dto';
 import type { PlaceCategory } from '../places/place-search.dto';
 
 export const favoriteLimit = 50;
+export const favoriteCenterScale = 1000;
 
 class FavoriteInput {
   @ApiPropertyOptional({ enum: ['KAKAO'], default: 'KAKAO' })

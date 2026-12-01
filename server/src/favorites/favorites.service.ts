@@ -3,12 +3,15 @@ import { PrismaService } from '../common/database/prisma.module';
 import { ApiHttpException } from '../common/http/api-exception.filter';
 import { Prisma } from '../generated/prisma/client';
 import type { FavoritePlace } from '../generated/prisma/client';
+import { nearbyRadiusMeters } from '../places/place-nearby.dto';
 import { PlacesService } from '../places/places.service';
 import type { PlaceDetailData } from '../places/place-detail.dto';
-import { favoriteLimit } from './favorites.dto';
+import { favoriteCenterScale, favoriteLimit } from './favorites.dto';
 import type { FavoriteItem, SaveFavorite } from './favorites.dto';
 
 const saveAttempts = 3;
+// Each coordinate shifts by at most half a storage step. A degree spans at most 112 km.
+const recallRadiusMeters = nearbyRadiusMeters + Math.ceil(Math.SQRT2 * 112_000 / (2 * favoriteCenterScale));
 
 function unavailable() {
   return new ApiHttpException(HttpStatus.SERVICE_UNAVAILABLE, {
@@ -86,15 +89,9 @@ export class FavoritesService {
       return this.places.detail({ placeId: favorite.placeId, query: favorite.searchKeyword });
     }
     if (favorite.lookupType === 'NEARBY' && favorite.category && favorite.center) {
-      const { items } = await this.places.nearby({ category: favorite.category, center: favorite.center, sort: 'DISTANCE' });
-      const match = items.find((place) => place.source === favorite.source && place.placeId === favorite.placeId);
-      if (!match) {
-        throw new ApiHttpException(HttpStatus.NOT_FOUND, {
-          code: 'PLACE_NOT_FOUND', message: '장소를 다시 선택해 주세요.',
-        });
-      }
-      const { walkMinutes: _walkMinutes, distanceMeters: _distanceMeters, ...place } = match;
-      return { place };
+      return this.places.nearbyDetail({
+        placeId: favorite.placeId, category: favorite.category, center: favorite.center, radiusMeters: recallRadiusMeters,
+      });
     }
     throw unavailable();
   }

@@ -10,7 +10,7 @@ import type { PlaceNearbyData, PlaceNearbyItem, PlaceNearbyRequest } from './pla
 import { parseCoordinate } from './place-search-query';
 import type { PlaceSearchQuery } from './place-search-query';
 import { placeCategories } from './place-search.dto';
-import type { PlaceCategory, PlaceSearchData, PlaceSearchItem } from './place-search.dto';
+import type { PlaceCategory, PlaceLocation, PlaceSearchData, PlaceSearchItem } from './place-search.dto';
 
 const kakaoKeywordUrl = 'https://dapi.kakao.com/v2/local/search/keyword.json';
 const kakaoCategoryUrl = 'https://dapi.kakao.com/v2/local/search/category.json';
@@ -129,6 +129,17 @@ function keywordParameters({ query, center }: PlaceSearchQuery, size: number) {
   return { query, size, ...(center && { x: center.longitude, y: center.latitude }) };
 }
 
+function categoryParameters(center: PlaceLocation, category: PlaceCategory, radius: number) {
+  return {
+    category_group_code: kakaoCategoryCodes[category],
+    x: center.longitude,
+    y: center.latitude,
+    radius,
+    sort: 'distance',
+    size: kakaoPageSize,
+  };
+}
+
 @Injectable()
 export class PlacesService {
   constructor(private readonly http: HttpService) {}
@@ -141,37 +152,28 @@ export class PlacesService {
   }
 
   async detail(query: PlaceDetailQuery): Promise<PlaceDetailData> {
-    const operation = '장소 상세 조회';
-    const key = requireKakaoKey(operation);
-    const signal = AbortSignal.timeout(lookupTimeoutMs);
-    const params = keywordParameters(query, kakaoPageSize);
+    const place = await this.findKakaoPlaceById(kakaoKeywordUrl, keywordParameters(query, kakaoPageSize), '장소 상세 조회', query.placeId);
+    return { place };
+  }
 
-    for (let page = 1; page <= kakaoMaxPage; page += 1) {
-      const { documents, meta } = await this.requestKakao(kakaoKeywordUrl, key, { ...params, page }, operation, signal);
-      const match = documents.find((document) => document?.id === query.placeId);
-      if (match) return { place: toKakaoPlace(match, operation) };
-      if (meta?.is_end === true) break;
-      if (meta?.is_end !== false || documents.length === 0) throw unavailable(operation);
-    }
-
-    throw new ApiHttpException(HttpStatus.NOT_FOUND, {
-      code: 'PLACE_NOT_FOUND',
-      message: '장소를 다시 선택해 주세요.',
-    });
+  async nearbyDetail({ placeId, center, category, radiusMeters }: {
+    placeId: string;
+    center: PlaceLocation;
+    category: PlaceCategory;
+    radiusMeters: number;
+  }): Promise<PlaceDetailData> {
+    const match = await this.findKakaoPlaceById(
+      kakaoCategoryUrl, categoryParameters(center, category, radiusMeters), '주변 장소 조회', placeId,
+    );
+    const { distanceMeters: _distanceMeters, ...place } = match;
+    return { place: { ...place, category } };
   }
 
   async nearby({ center, category }: PlaceNearbyRequest): Promise<PlaceNearbyData> {
     const operation = '주변 장소 조회';
     const key = requireKakaoKey(operation);
     const signal = AbortSignal.timeout(lookupTimeoutMs);
-    const params = {
-      category_group_code: kakaoCategoryCodes[category],
-      x: center.longitude,
-      y: center.latitude,
-      radius: nearbyRadiusMeters,
-      sort: 'distance',
-      size: kakaoPageSize,
-    };
+    const params = categoryParameters(center, category, nearbyRadiusMeters);
 
     const candidates = new Map<string, PlaceNearbyItem>();
     let ranked: PlaceNearbyItem[] = [];
@@ -200,6 +202,28 @@ export class PlacesService {
       effectiveSort: 'DISTANCE',
       sortReason: 'REQUESTED',
     };
+  }
+
+  private async findKakaoPlaceById(
+    url: string,
+    params: Record<string, string | number>,
+    operation: PlaceOperation,
+    placeId: string,
+  ): Promise<PlaceSearchItem> {
+    const key = requireKakaoKey(operation);
+    const signal = AbortSignal.timeout(lookupTimeoutMs);
+    for (let page = 1; page <= kakaoMaxPage; page += 1) {
+      const { documents, meta } = await this.requestKakao(url, key, { ...params, page }, operation, signal);
+      const match = documents.find((document) => document?.id === placeId);
+      if (match) return toKakaoPlace(match, operation);
+      if (meta?.is_end === true) break;
+      if (meta?.is_end !== false || documents.length === 0) throw unavailable(operation);
+    }
+
+    throw new ApiHttpException(HttpStatus.NOT_FOUND, {
+      code: 'PLACE_NOT_FOUND',
+      message: '장소를 다시 선택해 주세요.',
+    });
   }
 
   private async requestKakao(

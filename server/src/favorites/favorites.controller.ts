@@ -49,7 +49,7 @@ export class FavoritesController {
   }
 
   @Get(':favoriteId/place')
-  @ApiOperation({ summary: 'F03 즐겨찾기 장소 재검색', description: '저장한 조건으로 P02 또는 P03의 조회를 실행하고 같은 장소 ID를 반환합니다.' })
+  @ApiOperation({ summary: 'F03 즐겨찾기 장소 재검색', description: '검색어 또는 반올림 오차를 고려한 주변 카테고리 검색으로 저장한 장소 ID를 찾습니다.' })
   @ApiParam({ name: 'favoriteId', schema: { type: 'string', format: 'uuid' } })
   @ApiOkResponse({ type: PlaceDetailResponse, headers: apiResponseHeaders })
   @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: '즐겨찾기 ID 또는 쿼리 오류', ...errors })

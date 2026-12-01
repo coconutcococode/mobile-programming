@@ -1,6 +1,7 @@
 import type { ApiFieldError } from '../common/http/api-response';
 import { invalidPlaceRequest } from '../places/place-search-query';
 import { placeCategories } from '../places/place-search.dto';
+import { favoriteCenterScale } from './favorites.dto';
 import type { SaveFavorite } from './favorites.dto';
 
 function object(value: unknown): Record<string, unknown> | undefined {
@@ -80,6 +81,9 @@ export function parseFavoriteSave(value: unknown, query: Record<string, unknown>
   }
   return {
     ...base, lookupType: 'NEARBY', category: selectedCategory,
-    center: { latitude: Math.round(latitude * 1000) / 1000, longitude: Math.round(longitude * 1000) / 1000 },
+    center: {
+      latitude: Math.round(latitude * favoriteCenterScale) / favoriteCenterScale,
+      longitude: Math.round(longitude * favoriteCenterScale) / favoriteCenterScale,
+    },
   };
 }
