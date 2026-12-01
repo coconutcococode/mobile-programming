@@ -4,6 +4,17 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 const requestIdHeader = 'X-Request-Id';
 
+export const apiResponseHeaders = {
+  [requestIdHeader]: {
+    description: '응답 meta.requestId와 같은 요청 추적 ID',
+    schema: { type: 'string', format: 'uuid' },
+  },
+  'Cache-Control': {
+    description: '응답 저장 정책',
+    schema: { type: 'string', example: 'no-store' },
+  },
+};
+
 export class ApiResponseMeta {
   @ApiProperty({ format: 'uuid', example: 'c9b9690a-420e-4fdf-9550-a736c132b2ea' })
   requestId!: string;
