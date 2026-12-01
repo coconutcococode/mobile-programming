@@ -70,11 +70,11 @@ function walkResult(data: Record<string, unknown>, request: RouteSearchRequest, 
   }
 
   const path: PlaceLocation[] = [];
-  let stepCount = 0;
+  let instructionCount = 0;
   for (const leg of route.legs) {
     const steps = record(leg)?.steps;
     if (!Array.isArray(steps)) throw routeError(distance);
-    stepCount += steps.length;
+    instructionCount += steps.length;
     for (const step of steps) {
       for (const point of routePath(record(step)?.path)) {
         const previous = path.at(-1);
@@ -82,11 +82,11 @@ function walkResult(data: Record<string, unknown>, request: RouteSearchRequest, 
       }
     }
   }
-  if (!stepCount) throw routeError(distance);
+  if (!instructionCount) throw routeError(distance);
 
   const segments = [walkingSegment(walkMeters, totalSeconds, startName, endName, request.origin, request.destination.location, path)];
   return {
-    candidates: [{ totalSeconds, transferCount: 0, walkMeters, segments, stepCount }],
+    candidates: [{ totalSeconds, transferCount: 0, walkMeters, segments, stepCount: segments.length }],
     landingUrl: kakaoLink(properties?.landingUrl),
   };
 }
