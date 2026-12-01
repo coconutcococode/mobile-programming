@@ -58,9 +58,8 @@ export class TransitReferenceService implements OnModuleDestroy {
 
   async subway({ lineId, stationId, patternId }: SubwayArrivalTarget): Promise<SubwayReference> {
     return this.query(async (db) => {
-      const matches = await db.subwayPatternStop.findMany({
+      const reference = await db.subwayPatternStop.findFirst({
         where: { lineId, patternId, stationId },
-        take: 2,
         select: {
           lineId: true, stationId: true, patternId: true,
           station: { select: { apiStationName: true, realtimeStationId: true } },
@@ -72,12 +71,11 @@ export class TransitReferenceService implements OnModuleDestroy {
           },
         },
       });
-      if (matches.length === 0) {
+      if (!reference) {
         await this.requireSnapshot(db, 'SUBWAY_REFERENCE');
         return { status: 'MATCH_FAILED' };
       }
-      const [reference] = matches;
-      if (matches.length !== 1 || reference.lineId !== lineId || reference.stationId !== stationId || reference.patternId !== patternId) {
+      if (reference.lineId !== lineId || reference.stationId !== stationId || reference.patternId !== patternId) {
         return { status: 'MATCH_FAILED' };
       }
 
@@ -95,13 +93,19 @@ export class TransitReferenceService implements OnModuleDestroy {
         return { status: 'MATCH_FAILED' };
       }
 
-      const candidates = await db.subwayPatternStop.count({
+      const candidates = await db.subwayPattern.findMany({
         where: {
-          lineId, stationId,
-          pattern: { direction: pattern.direction, serviceKind: pattern.serviceKind, terminalStationId: pattern.terminalStationId },
+          lineId,
+          serviceKind: pattern.serviceKind,
+          terminalStationId: pattern.terminalStationId,
+          stops: { some: { stationId } },
         },
+        select: { direction: true },
       });
-      if (candidates !== 1) return { status: 'MATCH_FAILED' };
+      const matchingPatterns = candidates.filter((candidate) =>
+        realtimeDirection(lineId, candidate.direction, pattern.terminalStationId) === direction,
+      );
+      if (matchingPatterns.length !== 1) return { status: 'MATCH_FAILED' };
 
       return {
         status: 'MATCHED',

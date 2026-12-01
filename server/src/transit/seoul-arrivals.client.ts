@@ -129,8 +129,9 @@ export class SeoulArrivalsClient {
       if (generatedAt > now || now - generatedAt > maxSubwayAgeMs ||
           (delay === 0 && stopStatus !== '0' && stopStatus !== '1')) continue;
 
-      const arrival = generatedAt + delay * 1000;
-      const train = digits(row.btrainNo) ?? `${generatedAt}:${arrival}`;
+      // An arriving or stopped train is present as of this response.
+      const arrival = delay === 0 ? now : generatedAt + delay * 1000;
+      const train = digits(row.btrainNo) ?? `${generatedAt}:${delay}`;
       const previous = byTrain.get(train);
       if (!previous || previous.generatedAt < generatedAt) byTrain.set(train, { generatedAt, arrival });
     }
