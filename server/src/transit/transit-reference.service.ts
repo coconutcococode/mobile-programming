@@ -126,6 +126,48 @@ export class TransitReferenceService implements OnModuleDestroy {
     }, '시간표를 불러올 수 없습니다.');
   }
 
+  async routeReferences(busNumbers: string[], subwayLines: string[]) {
+    return this.query(async (db) => {
+      const [busRoutes, patterns, boardingStops, snapshot] = await db.$transaction([
+        db.busRoute.findMany({
+          where: { routeNumber: { in: busNumbers } },
+          select: {
+            routeNumber: true,
+            stops: {
+              orderBy: { stopSequence: 'asc' },
+              select: {
+                routeId: true, stopSequence: true, stopId: true,
+                stop: { select: { name: true, latitude: true, longitude: true } },
+              },
+            },
+          },
+        }),
+        db.subwayPattern.findMany({
+          where: { lineId: { in: subwayLines } },
+          select: {
+            lineId: true, patternId: true, direction: true, serviceKind: true, headsign: true,
+            stops: {
+              orderBy: { stopSequence: 'asc' },
+              select: {
+                stationId: true, stopSequence: true,
+                station: { select: { name: true, latitude: true, longitude: true, apiStationName: true, realtimeStationId: true } },
+              },
+            },
+          },
+        }),
+        db.subwayPatternStop.findMany({
+          where: { lineId: { in: subwayLines }, departures: { some: {} } },
+          select: { lineId: true, patternId: true, stopSequence: true },
+        }),
+        db.publicDatasetImport.findUnique({
+          where: { dataset: 'SUBWAY_TIMETABLE' },
+          select: { rowCount: true },
+        }),
+      ], { isolationLevel: 'RepeatableRead' });
+      return { busRoutes, patterns, boardingStops: snapshot?.rowCount ? boardingStops : [] };
+    });
+  }
+
   private async requireSnapshot(db: PrismaClient, dataset: 'BUS_REFERENCE' | 'SUBWAY_REFERENCE') {
     const snapshot = await db.publicDatasetImport.findUnique({ where: { dataset }, select: { rowCount: true } });
     if (!snapshot?.rowCount) throw new Error('Transit reference snapshot unavailable');

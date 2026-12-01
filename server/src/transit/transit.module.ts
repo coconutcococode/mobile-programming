@@ -9,5 +9,6 @@ import { TransitService } from './transit.service';
   imports: [HttpModule.register({ timeout: 2000, maxRedirects: 0 })],
   controllers: [TransitController],
   providers: [TransitService, TransitReferenceService, SeoulArrivalsClient],
+  exports: [TransitReferenceService],
 })
 export class TransitModule {}
