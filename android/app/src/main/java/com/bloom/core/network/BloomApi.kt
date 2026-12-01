@@ -1,5 +1,13 @@
 package com.bloom.core.network
 
+import com.bloom.core.network.dto.ApiResponse
+import com.bloom.core.network.dto.NearbyRequestDto
+import com.bloom.core.network.dto.PlaceListDto
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.Query
+
 /**
  * Bloom 서버(NestJS) API.
  *
@@ -12,4 +20,21 @@ package com.bloom.core.network
  * suspend fun searchPlaces(@Query("query") query: String): PlaceSearchResponse
  * ```
  */
-interface BloomApi
+interface BloomApi {
+
+    /**
+     * P01 장소 검색 · 자동완성(최대 10개). 경로는 서버 공통 접두어 gmp/v1 부터, baseUrl 은 호스트까지.
+     * latitude, longitude 는 둘 다 보내거나 둘 다 생략. 명세에 없는 쿼리는 서버가 400 으로 거절해 이 세 가지만 보냄.
+     * 값이 null 인 @Query 는 Retrofit 이 요청에서 뺌
+     */
+    @GET("gmp/v1/places/search")
+    suspend fun searchPlaces(
+        @Query("query") query: String,
+        @Query("latitude") latitude: Double?,
+        @Query("longitude") longitude: Double?,
+    ): ApiResponse<PlaceListDto>
+
+    /** P03 주변 장소. 서버가 반경 500m, 거리순, 최대 10개로 조회. 본문에 명세 밖 필드가 있으면 서버가 400 */
+    @POST("gmp/v1/places/nearby")
+    suspend fun nearbyPlaces(@Body body: NearbyRequestDto): ApiResponse<PlaceListDto>
+}

@@ -20,6 +20,23 @@ data class PlaceDto(
     val placeUrl: String? = null,
 )
 
+/**
+ * 주변 장소(P03) 요청 본문. 정렬은 거리순(DISTANCE)만 사용.
+ * sort 에 기본값을 두지 않은 이유: kotlinx.serialization 은 기본값과 같은 값을 JSON 에서 빼고 보내는데, 서버는 sort 가 없으면 400
+ */
+@Serializable
+data class NearbyRequestDto(
+    val center: LocationDto,
+    val category: String,
+    val sort: String,
+)
+
+/** 장소 목록 응답의 data(`{ items: [...] }`). 주변 응답의 source, status 등 나머지 필드는 쓰지 않아 받지 않음 */
+@Serializable
+data class PlaceListDto(
+    val items: List<PlaceDto>,
+)
+
 @Serializable
 data class LocationDto(
     val latitude: Double,

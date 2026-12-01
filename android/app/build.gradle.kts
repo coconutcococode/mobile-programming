@@ -40,6 +40,8 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 
         buildConfigField("String", "KAKAO_NATIVE_APP_KEY", "\"${localProp("KAKAO_NATIVE_APP_KEY")}\"")
+        // 서버 API 사용 여부. 기본은 가짜 데이터(서버 없이 모든 화면 시연), local.properties 에 USE_SERVER_API=true 면 서버 연결
+        buildConfigField("boolean", "USE_SERVER_API", (localProp("USE_SERVER_API") == "true").toString())
     }
 
     buildTypes {

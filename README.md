@@ -20,6 +20,8 @@ mobile-programming/
    KAKAO_NATIVE_APP_KEY=...
    # 선택: 기본값은 에뮬레이터에서 로컬 서버를 가리키는 http://10.0.2.2:3000/
    API_BASE_URL=http://10.0.2.2:3000/
+   # 선택: true 면 서버 API 사용(지금은 장소 검색, 주변 장소). 없거나 false 면 가짜 데이터로 모든 화면 동작
+   USE_SERVER_API=true
    ```
 3. Firebase 를 쓸 때는 `google-services.json` 을 `android/app/` 에 넣는다(커밋 금지). 파일이 없어도 빌드는 된다.
 4. 빌드·테스트
