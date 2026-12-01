@@ -12,11 +12,11 @@ import org.junit.Test
 /** 401 응답 시 새 토큰으로 1회만 다시 요청 */
 class TokenRefreshAuthenticatorTest {
 
-    private fun unauthorized(authorization: String?, prior: Response? = null): Response {
+    private fun unauthorized(authorization: String?, prior: Response? = null, code: Int = 401): Response {
         val request = Request.Builder().url("http://localhost/gmp/v1/places/search?query=a")
             .apply { if (authorization != null) header("Authorization", authorization) }
             .build()
-        return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(401).message("Unauthorized")
+        return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("status")
             .priorResponse(prior).build()
     }
 
@@ -52,5 +52,14 @@ class TokenRefreshAuthenticatorTest {
         assertNull(TokenRefreshAuthenticator(Tokens("same")).authenticate(null, unauthorized("Bearer same")))
         // 로그아웃 등으로 새 토큰을 못 받음
         assertNull(TokenRefreshAuthenticator(Tokens(null)).authenticate(null, unauthorized("Bearer old")))
+    }
+
+    @Test
+    fun `리다이렉트 뒤에 처음 받은 401 이면 새 토큰으로 다시 요청한다`() {
+        val tokens = Tokens(fresh = "new")
+        val afterRedirect = unauthorized("Bearer old", prior = unauthorized("Bearer old", code = 302))
+
+        assertEquals("Bearer new", TokenRefreshAuthenticator(tokens).authenticate(null, afterRedirect)?.header("Authorization"))
+        assertEquals(1, tokens.refreshCalls)
     }
 }

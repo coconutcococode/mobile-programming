@@ -65,8 +65,8 @@ class AuthInterceptor(private val tokenProvider: AuthTokenProvider) : Intercepto
 class TokenRefreshAuthenticator(private val tokenProvider: AuthTokenProvider) : Authenticator {
     override fun authenticate(route: Route?, response: Response): Request? {
         val sent = response.request.header("Authorization") ?: return null
-        // 이미 한 번 다시 보낸 요청이면 반복하지 않음
-        if (response.priorResponse != null) return null
+        // 이미 401 로 한 번 다시 보낸 요청이면 반복하지 않음. priorResponse 에는 리다이렉트(3xx)도 들어 있어 401 만 셈
+        if (generateSequence(response.priorResponse) { it.priorResponse }.any { it.code == 401 }) return null
         val fresh = tokenProvider.tokenWithin(forceRefresh = true) ?: return null
         if (sent == "Bearer $fresh") return null
         return response.request.newBuilder().header("Authorization", "Bearer $fresh").build()
