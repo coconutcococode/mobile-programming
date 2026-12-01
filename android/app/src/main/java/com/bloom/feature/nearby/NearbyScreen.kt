@@ -55,6 +55,7 @@ import com.bloom.feature.place.PlaceDetailSheet
 import com.bloom.feature.place.SaveFavoriteDialog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -65,19 +66,28 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class NearbyViewModel @Inject constructor(
+class NearbyViewModel internal constructor(
     authRepository: AuthRepository,
-    networkMonitor: NetworkMonitor,
+    isOnlineFlow: Flow<Boolean>,
     private val placeRepository: PlaceRepository,
     private val favoriteRepository: FavoriteRepository,
     private val locationTracker: LocationTracker,
 ) : ViewModel() {
+
+    /** Hilt 가 쓰는 생성자. NetworkMonitor 는 안드로이드 Context 가 필요해서 단위 테스트는 연결 상태 Flow 를 바로 받는 생성자를 씀 */
+    @Inject constructor(
+        authRepository: AuthRepository,
+        networkMonitor: NetworkMonitor,
+        placeRepository: PlaceRepository,
+        favoriteRepository: FavoriteRepository,
+        locationTracker: LocationTracker,
+    ) : this(authRepository, networkMonitor.isOnline, placeRepository, favoriteRepository, locationTracker)
     val isLoggedIn: StateFlow<Boolean> = authRepository.currentUser
         .map { it != null }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** 오프라인이면 지도 대신 안내 + 경고 배너(부분 상태) */
-    val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
+    val isOnline: StateFlow<Boolean> = isOnlineFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     private val _category = MutableStateFlow(PlaceCategory.CAFE)
@@ -148,12 +158,20 @@ class NearbyViewModel @Inject constructor(
         _selectedPlace.value = null
     }
 
+    /**
+     * 저장 창을 연 장소의 재검색 조건. 창이 열린 동안 위치가 도착해 목록을 다시 받아도
+     * 그 장소가 나온 목록의 조건(카테고리 + 중심)으로 저장해야 나중에 다시 찾을 수 있음
+     */
+    private var savingCondition: PlaceSearchCondition? = null
+
     fun startSaving(place: Place) {
+        savingCondition = searchCondition
         _savingPlace.value = place
     }
 
     fun cancelSaving() {
         _savingPlace.value = null
+        savingCondition = null
     }
 
     /** 지금 목록을 받아 온 조건(#14). 고른 장소를 나중에 다시 찾을 때 같은 카테고리 + 중심으로 다시 조회 */
@@ -162,8 +180,9 @@ class NearbyViewModel @Inject constructor(
 
     /** [alias] 는 사용자가 이름 입력 창에 직접 쓴 이름. 카카오 장소 이름은 저장하지 않음(NFR-11) */
     fun save(place: Place, alias: String) {
+        val condition = savingCondition ?: searchCondition
         _savingPlace.value = null
-        val condition = searchCondition
+        savingCondition = null
         viewModelScope.launch {
             _saveMessage.value = favoriteRepository.add(place, alias = alias, condition = condition)
                 .fold(onSuccess = { "즐겨찾기에 저장했어요" }, onFailure = { "저장하지 못했어요. 다시 시도해 주세요" })
