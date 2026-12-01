@@ -53,6 +53,8 @@ import com.bloom.core.map.MapMarker
 import com.bloom.core.model.Favorite
 import com.bloom.core.model.LatLng
 import com.bloom.core.model.Place
+import com.bloom.core.model.PlaceCategory
+import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.model.RecentDestination
 import com.bloom.data.fake.SamplePlaces
 import com.bloom.feature.place.PlaceDetailSheet
@@ -286,8 +288,33 @@ private val RecentDestinationSaver = listSaver<RecentDestination?, String>(
     restore = { if (it.size == 2) RecentDestination(it[0], it[1]) else null },
 )
 
-/** [ResumeTarget] 저장용. 검색어가 없으면 빈 문자열로 저장하고 복원 시 null */
+/** [ResumeTarget] 저장용. 재검색 조건의 빈 값은 빈 문자열로 저장하고 복원 시 null */
 private val ResumeTargetSaver = listSaver<ResumeTarget?, String>(
-    save = { t -> if (t == null) emptyList() else listOf(t.placeId, t.name, t.searchQuery.orEmpty()) },
-    restore = { if (it.size == 3) ResumeTarget(it[0], it[1], it[2].ifEmpty { null }) else null },
+    save = { t ->
+        if (t == null) {
+            emptyList()
+        } else {
+            val c = t.condition
+            listOf(
+                t.placeId, t.name, c.query.orEmpty(), c.category?.name.orEmpty(),
+                c.center?.latitude?.toString().orEmpty(), c.center?.longitude?.toString().orEmpty(),
+            )
+        }
+    },
+    restore = { v ->
+        val latitude = v.getOrNull(4)?.toDoubleOrNull()
+        val longitude = v.getOrNull(5)?.toDoubleOrNull()
+        if (v.size != 6) {
+            null
+        } else {
+            ResumeTarget(
+                v[0], v[1],
+                PlaceSearchCondition(
+                    query = v[2].ifEmpty { null },
+                    category = PlaceCategory.entries.find { it.name == v[3] },
+                    center = if (latitude != null && longitude != null) LatLng(latitude, longitude) else null,
+                ),
+            )
+        }
+    },
 )

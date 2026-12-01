@@ -90,7 +90,7 @@ class RouteCandidatesViewModel internal constructor(
                 return@launch
             }
             searchedOrigin = origin
-            val destination = placeRepository.getPlace(args.destinationPlaceId).getOrElse {
+            val destination = placeRepository.findPlace(args.destinationPlaceId, args.condition).getOrElse {
                 candidates.value = UiState.Error(it.toAppError())
                 return@launch
             }

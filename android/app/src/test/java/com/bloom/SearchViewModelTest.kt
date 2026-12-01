@@ -7,6 +7,7 @@ import com.bloom.core.model.LocationFix
 import com.bloom.core.model.Place
 import com.bloom.core.model.PlaceCategory
 import com.bloom.core.model.PlaceLimits
+import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.model.RecentDestination
 import com.bloom.data.fake.FakePlaceRepository
 import com.bloom.data.fake.SamplePlaces
@@ -134,7 +135,8 @@ class SearchViewModelTest {
             calls += now() to near
             return Result.success(listOf(SamplePlaces.School))
         }
-        override suspend fun getPlace(placeId: String): Result<Place> = Result.success(SamplePlaces.School)
+        override suspend fun findPlace(placeId: String, condition: PlaceSearchCondition): Result<Place> =
+            Result.success(SamplePlaces.School)
         override suspend fun nearby(center: LatLng, category: PlaceCategory): Result<List<Place>> =
             Result.success(emptyList())
     }
