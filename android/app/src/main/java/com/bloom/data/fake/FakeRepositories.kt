@@ -10,6 +10,8 @@ import com.bloom.core.model.LatLng
 import com.bloom.core.model.Place
 import com.bloom.core.model.PlaceCategory
 import com.bloom.core.model.PlaceLimits
+import com.bloom.core.model.PlaceNotFoundException
+import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.model.RouteCandidate
 import com.bloom.core.model.Segment
 import com.bloom.core.model.SubwayTarget
@@ -40,8 +42,6 @@ import javax.inject.Singleton
 /** 로딩 스켈레톤이 보이도록 살짝 기다린다. */
 private const val FAKE_LATENCY_MILLIS = 600L
 
-private class NotFoundException : RuntimeException()
-
 @Singleton
 class FakePlaceRepository @Inject constructor() : PlaceRepository {
     override suspend fun search(query: String, near: LatLng?): Result<List<Place>> {
@@ -51,11 +51,12 @@ class FakePlaceRepository @Inject constructor() : PlaceRepository {
         )
     }
 
-    override suspend fun getPlace(placeId: String): Result<Place> {
+    /** 예시 데이터는 항상 같은 목록이라 조건 없이 ID 로 찾음 */
+    override suspend fun findPlace(placeId: String, condition: PlaceSearchCondition): Result<Place> {
         delay(FAKE_LATENCY_MILLIS)
         return SamplePlaces.all.firstOrNull { it.id == placeId }
             ?.let { Result.success(it) }
-            ?: Result.failure(NotFoundException())
+            ?: Result.failure(PlaceNotFoundException())
     }
 
     override suspend fun nearby(center: LatLng, category: PlaceCategory): Result<List<Place>> {
@@ -259,10 +260,14 @@ class FakeFavoriteRepository @Inject constructor(
     override fun observeFavorites(): Flow<List<Favorite>> =
         combine(authRepository.currentUser, favorites) { user, list -> if (user == null) emptyList() else list }
 
-    override suspend fun add(place: Place, alias: String): Result<Favorite> {
+    override suspend fun add(place: Place, alias: String, condition: PlaceSearchCondition): Result<Favorite> {
         if (authRepository.currentUser.value == null) return Result.failure(IllegalStateException("로그인이 필요해요"))
         // 검색어 자리에 카카오 장소 이름을 넣지 않는다(FR-05, NFR-11). 사용자가 직접 친 검색어가 없으면 비워 둔다.
-        val favorite = Favorite(UUID.randomUUID().toString(), place.id, alias, searchKeyword = "", address = place.address)
+        val stored = condition.forStorage()
+        val favorite = Favorite(
+            UUID.randomUUID().toString(), place.id, alias, searchKeyword = stored.query.orEmpty(), address = place.address,
+            category = stored.category, center = stored.center,
+        )
         favorites.update { it + favorite }
         return Result.success(favorite)
     }

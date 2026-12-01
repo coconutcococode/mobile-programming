@@ -9,6 +9,7 @@ import com.bloom.core.model.Favorite
 import com.bloom.core.model.GuideSession
 import com.bloom.core.model.LatLng
 import com.bloom.core.model.Place
+import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.model.RecentDestination
 import com.bloom.core.network.NetworkMonitor
 import com.bloom.core.network.toAppError
@@ -137,7 +138,7 @@ class HomeViewModel @Inject constructor(
         placeLookupJob?.cancel()
         placeLookupJob = viewModelScope.launch {
             _selectedPlace.value = UiState.Loading
-            _selectedPlace.value = placeRepository.getPlace(placeId).fold(
+            _selectedPlace.value = placeRepository.findPlace(placeId, PlaceSearchCondition.None).fold(
                 onSuccess = { UiState.Success(it) },
                 onFailure = { UiState.Error(it.toAppError()) },
             )
@@ -170,11 +171,14 @@ class HomeViewModel @Inject constructor(
         _savingPlace.value = null
     }
 
-    /** [alias] 는 사용자가 저장 창에 직접 입력한 이름. 카카오 장소 이름은 저장하지 않는다(NFR-11). */
+    /**
+     * [alias] 는 사용자가 저장 창에 직접 입력한 이름. 카카오 장소 이름은 저장하지 않는다(NFR-11).
+     * 홈 장소 시트는 지도 예시 핀에서만 열려 재검색 조건이 없음(PlaceSearchCondition.None)
+     */
     fun save(place: Place, alias: String) {
         _savingPlace.value = null
         viewModelScope.launch {
-            _saveMessage.value = favoriteRepository.add(place, alias = alias)
+            _saveMessage.value = favoriteRepository.add(place, alias = alias, condition = PlaceSearchCondition.None)
                 .fold(onSuccess = { "즐겨찾기에 저장했어요" }, onFailure = { "저장하지 못했어요. 다시 시도해 주세요" })
         }
     }

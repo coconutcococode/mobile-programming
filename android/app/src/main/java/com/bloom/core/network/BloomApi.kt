@@ -2,10 +2,12 @@ package com.bloom.core.network
 
 import com.bloom.core.network.dto.ApiResponse
 import com.bloom.core.network.dto.NearbyRequestDto
+import com.bloom.core.network.dto.PlaceDetailDto
 import com.bloom.core.network.dto.PlaceListDto
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.Path
 import retrofit2.http.Query
 
 /**
@@ -33,6 +35,18 @@ interface BloomApi {
         @Query("latitude") latitude: Double?,
         @Query("longitude") longitude: Double?,
     ): ApiResponse<PlaceListDto>
+
+    /**
+     * P02 장소 상세. 서버가 [query](원래 검색어)로 카카오를 다시 검색해 [placeId] 와 같은 장소를 찾아 줌.
+     * 없으면 404(PLACE_NOT_FOUND). 중심 좌표는 처음 검색과 같을 때만 보냄(같은 순서의 결과에서 찾도록)
+     */
+    @GET("gmp/v1/places/{placeId}")
+    suspend fun placeDetail(
+        @Path("placeId") placeId: String,
+        @Query("query") query: String,
+        @Query("latitude") latitude: Double?,
+        @Query("longitude") longitude: Double?,
+    ): ApiResponse<PlaceDetailDto>
 
     /** P03 주변 장소. 서버가 반경 500m, 거리순, 최대 10개로 조회. 본문에 명세 밖 필드가 있으면 서버가 400 */
     @POST("gmp/v1/places/nearby")

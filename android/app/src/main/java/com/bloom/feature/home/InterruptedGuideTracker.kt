@@ -2,6 +2,7 @@ package com.bloom.feature.home
 
 import com.bloom.core.datastore.SettingsDataStore
 import com.bloom.core.model.Favorite
+import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.model.RecentDestination
 import com.bloom.data.repository.GuideSessionRepository
 import kotlinx.coroutines.CoroutineScope
@@ -60,11 +61,11 @@ internal suspend fun trackInterruptedGuide(destinationIds: Flow<String?>, write:
 }
 
 /** S-01-B2 [다시 안내]로 경로 후보(S-02)를 열 때 넘기는 값 */
-data class ResumeTarget(val placeId: String, val name: String, val searchQuery: String?)
+data class ResumeTarget(val placeId: String, val name: String, val condition: PlaceSearchCondition)
 
 /**
  * 장소 이름은 저장할 수 없어(NFR-11) 표시 이름은 최근 목적지 검색어 → 즐겨찾기 별칭 → '이전 목적지' 순.
- * 검색어는 사용자가 입력한 글자(최근 목적지 검색어, 즐겨찾기 검색어)만 사용
+ * 재검색 조건(#14)은 최근 목적지 검색어 → 즐겨찾기에 저장한 조건 순, 둘 다 없으면 조건 없음
  */
 internal fun resumeTargetOf(placeId: String, recents: List<RecentDestination>, favorites: List<Favorite>): ResumeTarget {
     val recent = recents.firstOrNull { it.placeId == placeId }
@@ -72,6 +73,6 @@ internal fun resumeTargetOf(placeId: String, recents: List<RecentDestination>, f
     return ResumeTarget(
         placeId = placeId,
         name = recent?.query ?: favorite?.alias ?: "이전 목적지",
-        searchQuery = recent?.query ?: favorite?.searchKeyword?.ifBlank { null },
+        condition = recent?.let { PlaceSearchCondition(query = it.query) } ?: favorite?.searchCondition ?: PlaceSearchCondition.None,
     )
 }

@@ -37,6 +37,12 @@ data class PlaceListDto(
     val items: List<PlaceDto>,
 )
 
+/** 장소 상세 응답의 data(`{ place: {...} }`) */
+@Serializable
+data class PlaceDetailDto(
+    val place: PlaceDto,
+)
+
 @Serializable
 data class LocationDto(
     val latitude: Double,
