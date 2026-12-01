@@ -32,7 +32,7 @@ async function bootstrap() {
     .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'Bloom 회원 API용 액세스 JWT' }, bloomBearerScheme)
     .build();
   const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('docs', app, document);
+  SwaggerModule.setup('docs', app, document, { useGlobalPrefix: true });
 
   await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
 }
