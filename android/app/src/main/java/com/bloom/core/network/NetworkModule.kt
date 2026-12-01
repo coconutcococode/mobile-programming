@@ -145,4 +145,8 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideBloomApi(retrofit: Retrofit): BloomApi = retrofit.create(BloomApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideRouteTransitApi(retrofit: Retrofit): RouteTransitApi = retrofit.create(RouteTransitApi::class.java)
 }

@@ -44,8 +44,11 @@ data class Segment(
 /** 공공 대중교통 식별자 대조 결과. [MATCHED] 일 때만 실시간 도착 대상이 있다. */
 enum class TransitMatchStatus { MATCHED, MATCH_FAILED, UNSUPPORTED_AREA }
 
-/** 지하철 도착·시간표 대상. 운행 방향·지선·행선·급행은 [patternId] 로 구분한다. */
-data class SubwayTarget(val lineId: String, val stationId: String, val patternId: String)
+/**
+ * 지하철 도착·시간표 대상. 운행 방향·지선·행선·급행은 [patternId] 로 구분한다.
+ * @param stopSequence 한 운행 패턴이 같은 역에 두 번 서는 경우(순환선 등)의 승차 순번. 시간표 조회에만 쓰고, 보통은 null
+ */
+data class SubwayTarget(val lineId: String, val stationId: String, val patternId: String, val stopSequence: Int? = null)
 
 /** 실시간 도착 조회 대상. 같은 정류소를 지나는 순환 노선도 [Bus.stopSequence] 로 구분한다. */
 sealed interface ArrivalTarget {
