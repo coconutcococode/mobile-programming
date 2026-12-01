@@ -10,8 +10,10 @@ import { HealthController } from './health.controller';
 import { PlacesModule } from './places/places.module';
 import { TransitModule } from './transit/transit.module';
 import { RoutesModule } from './routes/routes.module';
+import { bloomBearerScheme, firebaseBearerScheme } from './auth/auth.dto';
+import { AuthModule } from './auth/auth.module';
 
-@Module({ imports: [PlacesModule, TransitModule, RoutesModule], controllers: [HealthController] })
+@Module({ imports: [PlacesModule, TransitModule, RoutesModule, AuthModule], controllers: [HealthController] })
 class AppModule {}
 
 async function bootstrap() {
@@ -25,6 +27,8 @@ async function bootstrap() {
     .setTitle('Bloom API')
     .setDescription('Bloom Android 앱과 서버의 API 명세')
     .setVersion('1')
+    .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'A01 교환용 Firebase ID 토큰' }, firebaseBearerScheme)
+    .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'Bloom 회원 API용 액세스 JWT' }, bloomBearerScheme)
     .build();
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('docs', app, document);
