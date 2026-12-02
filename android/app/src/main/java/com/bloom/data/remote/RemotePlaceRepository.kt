@@ -37,17 +37,21 @@ class RemotePlaceRepository @Inject constructor(
     @Volatile
     private var lastNearby: Map<String, Place> = emptyMap()
 
+    /** 마지막으로 다시 찾은 장소 하나(메모리만) */
+    @Volatile
+    private var lastFound: Place? = null
+
     override suspend fun search(query: String, near: LatLng?): Result<List<Place>> =
         load { api.searchPlaces(query.trim(), near?.latitude, near?.longitude) }
             .onSuccess { places -> lastSearch = places.associateBy { it.id } }
 
     override suspend fun findPlace(placeId: String, condition: PlaceSearchCondition): Result<Place> {
-        // 방금 보여 준 결과에서 고른 장소는 서버에 다시 묻지 않음(같은 화면 흐름, 호출량 절약)
-        (lastSearch[placeId] ?: lastNearby[placeId])?.let { return Result.success(it) }
+        // 방금 보여 준 결과나 방금 다시 찾은 장소는 서버에 다시 묻지 않음(즐겨찾기 → 경로 후보처럼 같은 흐름, 호출량 절약)
+        (lastSearch[placeId] ?: lastNearby[placeId] ?: lastFound?.takeIf { it.id == placeId })?.let { return Result.success(it) }
         val query = condition.query
         val category = condition.category
         val center = condition.center
-        return when {
+        val found = when {
             query != null -> call {
                 api.placeDetail(placeId, query, center?.latitude, center?.longitude).requireData().place.toPlace()
             }
@@ -57,6 +61,7 @@ class RemotePlaceRepository @Inject constructor(
             // shortcut: 조건 없는 장소는 홈 예시 핀뿐이라 가짜 데이터에서 찾음, 홈 핀을 실제 데이터로 바꾸면 제거
             else -> fake.findPlace(placeId, condition)
         }
+        return found.onSuccess { lastFound = it }
     }
 
     override suspend fun nearby(center: LatLng, category: PlaceCategory): Result<List<Place>> =
