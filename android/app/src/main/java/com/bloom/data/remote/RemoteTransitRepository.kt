@@ -52,7 +52,7 @@ class RemoteTransitRepository internal constructor(
 
     /**
      * 버스 여러 대가 묶인 구간(#75): 대조된 버스마다 동시에 조회해서 합친다. 일부 버스가 실패하거나 실시간 미제공이면 빼고
-     * 나머지로 보여 주고, 모두 실패하면 실패, 모두 미제공이면 그 상태로 답한다.
+     * 나머지로 보여 준다. 쓸 값이 없을 때 실패가 하나라도 있으면 실패, 모두 답했는데 전부 미제공이면 그 상태로 답한다.
      * 기준 시각은 가장 이른 것(가장 오래된 값 기준으로 보이게)
      */
     private suspend fun arrivalsOfRoutes(routes: List<RouteArrivalTarget>): ArrivalInfo = coroutineScope {
@@ -60,7 +60,12 @@ class RemoteTransitRepository internal constructor(
         val infos = results.mapNotNull { it.getOrNull() }
         if (infos.isEmpty()) throw results.first().exceptionOrNull()!!
         val usable = infos.filter { it.status == ArrivalStatus.REALTIME || it.status == ArrivalStatus.NO_ARRIVALS }
-        if (usable.isEmpty()) return@coroutineScope infos.first()
+        if (usable.isEmpty()) {
+            // 일시적 실패가 섞여 있으면 실패로 돌려 30초 뒤 다시 조회한다(대조 실패 하나 때문에 조회가 멈추지 않게).
+            // 모든 버스가 답했는데 전부 미제공일 때만 그 상태로 끝낸다
+            results.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+            return@coroutineScope infos.first()
+        }
         val bySoonest = usable.sortedWith(compareBy(nullsLast()) { it.firstMinutes })
         bySoonest.first().copy(
             baseTime = usable.minOf { it.baseTime },
