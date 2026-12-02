@@ -177,8 +177,8 @@ class GuideEngine(
                     else -> true // 도보 다음에 넘어갈 목표가 없는 단계가 오면(정상 단계 목록에선 없음) 수동으로
                 }
             }
-            // 지하철은 승차 버튼·시간으로 넘어가므로 좌표가 없어도 된다
-            GuideStepType.WAIT_BOARDING -> segment.isBus() && segment!!.boardingPoint == null
+            // 승차는 좌표와 상관없이 '승차' 버튼으로 넘긴다
+            GuideStepType.WAIT_BOARDING -> false
             GuideStepType.RIDING, GuideStepType.WAIT_ALIGHTING ->
                 (segment.isBus() && segment!!.alightingPoint == null) ||
                     // 소요 시간을 모르는 지하철은 시간 추정을 못 하므로 손으로 넘긴다
@@ -223,9 +223,9 @@ class GuideEngine(
                     else -> false
                 }
             }
-            // 지하철 승차는 '승차' 버튼 시각으로 판단 (다음 열차 출발 시각은 서버 정보 연결 후)
-            GuideStepType.WAIT_BOARDING -> segment.isBus() && segment!!.boardingPoint
-                ?.let { Geo.distanceMeters(position, it) >= GuideThresholds.BUS_DEPARTED_METERS } == true
+            // 승차는 버스, 지하철 모두 '승차' 버튼으로만 넘긴다. 위치로 판단하면 정류장에 가지 않고 걷기 단계를 넘긴 경우
+            // 첫 위치에서 바로 '차량 이동'으로 넘어간다
+            GuideStepType.WAIT_BOARDING -> false
             GuideStepType.RIDING -> segment.isBus() && segment!!.alightingPoint
                 ?.let { Geo.distanceMeters(position, it) <= GuideThresholds.BUS_ALIGHT_SOON_METERS } == true
             GuideStepType.WAIT_ALIGHTING -> {
@@ -257,7 +257,7 @@ class GuideEngine(
         if (progress.stepIndex >= steps.lastIndex) return progress
         val nextIndex = progress.stepIndex + 1
         val boardedAt = when (steps[nextIndex].type) {
-            GuideStepType.RIDING -> now // 승차 버튼·승차 지점 이탈·다음 단계 버튼 모두 이 시각을 승차 시각으로 쓴다
+            GuideStepType.RIDING -> now // 승차 버튼·다음 단계 버튼 모두 이 시각을 승차 시각으로 쓴다
             GuideStepType.WAIT_ALIGHTING, GuideStepType.ALIGHTED -> progress.boardedAt
             else -> null
         }

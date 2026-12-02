@@ -59,7 +59,7 @@ class GuideEngineTest {
     private fun GuideEngine.type(p: GuideProgress) = currentStep(p).type
 
     @Test
-    fun `버스 경로는 위치만으로 도보-승차대기-차량이동-하차대기-하차완료-도보-도착 순서로 바뀐다`() {
+    fun `버스 경로는 승차만 버튼으로, 나머지는 위치로 도보-승차대기-차량이동-하차대기-하차완료-도보-도착 순서로 바뀐다`() {
         val e = engineFor(busRoute)
         var p = e.start(0)
         var t = 0L
@@ -67,8 +67,8 @@ class GuideEngineTest {
 
         move(-200.0, 0.0); assertEquals(GuideStepType.WALK, e.type(p))
         move(-40.0, 0.0); assertEquals(GuideStepType.WAIT_BOARDING, e.type(p))       // 승차 지점 50m 이내
-        move(60.0, 0.0); assertEquals(GuideStepType.WAIT_BOARDING, e.type(p))        // 아직 100m 안
-        move(120.0, 0.0); assertEquals(GuideStepType.RIDING, e.type(p))              // 승차 지점에서 100m 이상
+        move(120.0, 0.0); assertEquals(GuideStepType.WAIT_BOARDING, e.type(p))       // 승차 지점에서 멀어져도 그대로
+        p = e.onBoardPressed(p, t); assertEquals(GuideStepType.RIDING, e.type(p))    // 승차 버튼
         move(1500.0, 0.0); assertEquals(GuideStepType.RIDING, e.type(p))             // 하차 지점까지 500m
         move(1650.0, 0.0); assertEquals(GuideStepType.WAIT_ALIGHTING, e.type(p))     // 하차 지점 400m 이내
         move(1960.0, 0.0); assertEquals(GuideStepType.ALIGHTED, e.type(p))           // 하차 지점 50m 이내
@@ -266,7 +266,7 @@ class GuideEngineTest {
         p = e.onLocation(p, fix(stopA, 5_000))
         assertEquals(GuideStepType.WALK, e.type(p))               // 승차 지점에 와도 자동으로 안 넘어감
         p = e.onNextPressed(p, 6_000)
-        assertTrue(e.needsManualAdvance(p))                       // 승차 대기
+        assertFalse(e.needsManualAdvance(p))                      // 승차 대기: 좌표와 상관없이 승차 버튼으로 넘김
         p = e.onBoardPressed(p, 7_000)
         assertTrue(e.needsManualAdvance(p))                       // 차량 이동
 
@@ -409,6 +409,17 @@ class GuideEngineTest {
         p = e.onTick(p, 601_000)
         assertEquals(GuideStepType.RIDING, e.type(p))                // 바로 하차 대기로 넘어가지 않음
         assertEquals(2, e.remainingStops(p, 601_000))
+    }
+
+    @Test
+    fun `정류장에 가지 않고 걷기 단계를 버튼으로 넘겨도 승차 버튼 전에는 차량 이동으로 넘어가지 않는다`() {
+        val e = engineFor(busRoute)
+        var p = e.onNextPressed(e.start(0), 1_000)                // 출발지에서 '다음 단계'
+        assertEquals(GuideStepType.WAIT_BOARDING, e.type(p))
+        for (t in 2_000..60_000L step 5_000) p = e.onLocation(p, fix(at(-2_000.0, 500.0), t)) // 정류장에서 2km 떨어진 곳
+        assertEquals(GuideStepType.WAIT_BOARDING, e.type(p))
+        p = e.onBoardPressed(p, 61_000)
+        assertEquals(GuideStepType.RIDING, e.type(p))
     }
 
     @Test
