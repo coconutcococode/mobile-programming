@@ -47,7 +47,7 @@ class FavoritesViewModelTest {
         override val currentUser: StateFlow<UserAccount?> = MutableStateFlow(UserAccount("u1", "test@example.com", null))
         override suspend fun signInWithGoogle(activityContext: Context) = Result.success(currentUser.value!!)
         override suspend fun signOut() = Unit
-        override suspend fun idToken(forceRefresh: Boolean): String? = null
+        override suspend fun idToken(uid: String, forceRefresh: Boolean): String? = null
     }
 
     /** 목록은 [list] 로 직접 내보내고, [fail] 이 참이면 수정 · 삭제 실패 */

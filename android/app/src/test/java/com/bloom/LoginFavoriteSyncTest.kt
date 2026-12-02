@@ -9,6 +9,7 @@ import com.bloom.core.model.PlaceCategory
 import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.model.SyncState
 import com.bloom.core.model.UserAccount
+import com.bloom.core.network.AccountTag
 import com.bloom.core.network.BloomApi
 import com.bloom.core.network.dto.ApiResponse
 import com.bloom.core.network.dto.FavoriteDto
@@ -46,7 +47,9 @@ class LoginFavoriteSyncTest {
         override val currentUser = MutableStateFlow<UserAccount?>(UserAccount("u1", "test@example.com", null))
         override suspend fun signInWithGoogle(activityContext: Context) = Result.success(currentUser.value!!)
         override suspend fun signOut() { currentUser.value = null }
-        override suspend fun idToken(forceRefresh: Boolean): String? = currentUser.value?.let { "firebase-${it.uid}" }
+        /** 실제 Firebase 처럼 요청한 계정이 로그인 중일 때만 그 계정 토큰 */
+        override suspend fun idToken(uid: String, forceRefresh: Boolean): String? =
+            currentUser.value?.takeIf { it.uid == uid }?.let { "firebase-$uid" }
     }
 
     /** 서버 흉내: 교환, 즐겨찾기 저장 · 목록. [offline] 이면 저장이 IOException */
@@ -60,22 +63,27 @@ class LoginFavoriteSyncTest {
         var duringSave: suspend () -> Unit = {}
         var rejectExchange = false
         val saved = mutableListOf<FavoriteSaveDto>()
+        /** 저장 요청마다 붙은 계정(이 계정 토큰이 붙음) */
+        val savedAccounts = mutableListOf<String>()
+        val exchangeBearers = mutableListOf<String>()
         val stored = mutableListOf<FavoriteDto>()
 
         private fun <T> ok(data: T) = ApiResponse(success = true, data = data)
         override suspend fun exchangeGoogleToken(firebaseBearer: String): ApiResponse<TokenExchangeDto> {
             exchanges++
+            exchangeBearers += firebaseBearer
             if (rejectExchange) throw HttpException(Response.error<Any>(401, "{}".toResponseBody()))
             return ok(TokenExchangeDto("bloom-$exchanges", expiresIn = 900))
         }
-        override suspend fun favorites(): ApiResponse<FavoriteListDto> {
+        override suspend fun favorites(account: AccountTag): ApiResponse<FavoriteListDto> {
             if (listFails) throw IOException("offline")
             return ok(FavoriteListDto(stored.toList()))
         }
-        override suspend fun saveFavorite(body: FavoriteSaveDto): ApiResponse<SavedFavoriteDto> {
+        override suspend fun saveFavorite(body: FavoriteSaveDto, account: AccountTag): ApiResponse<SavedFavoriteDto> {
             if (offline || body.placeId == failPlaceId) throw IOException("offline")
             duringSave()
             saved += body
+            savedAccounts += account.uid
             val dto = FavoriteDto("s-${saved.size}", body.placeId, body.alias, body.lookupType, body.searchKeyword, body.category, body.center)
             stored += dto
             return ok(SavedFavoriteDto(dto))
@@ -118,16 +126,19 @@ class LoginFavoriteSyncTest {
         val server = Server()
         val session = BloomSession(auth, Provider { server }) { clock }
 
-        assertEquals("bloom-1", session.token(forceRefresh = false))
+        assertEquals("bloom-1", session.token("u1", forceRefresh = false))
         clock = 800_000
-        assertEquals("bloom-1", session.token(forceRefresh = false))
+        assertEquals("bloom-1", session.token("u1", forceRefresh = false))
         // 900초 유효 - 30초 여유를 넘김
         clock = 880_000
-        assertEquals("bloom-2", session.token(forceRefresh = false))
+        assertEquals("bloom-2", session.token("u1", forceRefresh = false))
 
         auth.currentUser.value = UserAccount("u2", "other@example.com", null)
-        assertEquals("bloom-3", session.token(forceRefresh = false))
-        assertEquals("bloom-4", session.token(forceRefresh = true))
+        // 로그인 계정이 아닌 계정의 토큰은 교환하지 않고 없음
+        assertNull(session.token("u1", forceRefresh = false))
+        assertEquals(2, server.exchanges)
+        assertEquals("bloom-3", session.token("u2", forceRefresh = false))
+        assertEquals("bloom-4", session.token("u2", forceRefresh = true))
     }
 
     @Test
@@ -135,10 +146,10 @@ class LoginFavoriteSyncTest {
         val auth = Auth()
         val server = Server().apply { rejectExchange = true }
         val session = BloomSession(auth, Provider { server }) { 0L }
-        assertNull(session.token(forceRefresh = false))
+        assertNull(session.token("u1", forceRefresh = false))
 
         auth.signOut()
-        assertNull(session.token(forceRefresh = false))
+        assertNull(session.token("u1", forceRefresh = false))
     }
 
     @Test
@@ -235,17 +246,39 @@ class LoginFavoriteSyncTest {
     }
 
     @Test
-    fun `토큰을 받는 사이 계정이 바뀌면 그 토큰을 쓰지 않는다`() = runTest {
+    fun `토큰을 받는 사이 계정이 A에서 B로 갔다 A로 돌아와도 A 칸에는 A 토큰만 들어간다`() = runTest {
         val auth = object : AuthRepository {
             override val currentUser = MutableStateFlow<UserAccount?>(UserAccount("u1", "a@example.com", null))
             override suspend fun signInWithGoogle(activityContext: Context) = Result.success(currentUser.value!!)
             override suspend fun signOut() = Unit
-            override suspend fun idToken(forceRefresh: Boolean): String {
+            /** 받는 사이 A → B → A. 실제 Firebase 처럼 요청한 계정(같은 사용자 객체)이 발급한 토큰 */
+            override suspend fun idToken(uid: String, forceRefresh: Boolean): String {
                 currentUser.value = UserAccount("u2", "b@example.com", null)
-                return "firebase-u2"
+                currentUser.value = UserAccount("u1", "a@example.com", null)
+                return "firebase-$uid"
             }
         }
-        val session = BloomSession(auth, Provider { Server() }) { 0L }
-        assertNull(session.token(forceRefresh = false))
+        val server = Server()
+        val session = BloomSession(auth, Provider { server }) { 0L }
+
+        assertEquals("bloom-1", session.token("u1", forceRefresh = false))
+        assertEquals(listOf("Bearer firebase-u1"), server.exchangeBearers)
+    }
+
+    @Test
+    fun `전송 직전에 계정이 바뀌어도 즐겨찾기는 항목 주인 계정 토큰으로만 보낸다`() = runTest {
+        val auth = Auth()
+        val server = Server().apply { offline = true }
+        val repo = RoomFavoriteRepository(auth, MemoryDao(), FavoriteSync(server))
+        repo.add(cafe, "카페", nearby)
+
+        server.offline = false
+        // 계정 확인을 지난 뒤 요청이 나가는 사이 다른 계정으로 로그인
+        server.duringSave = { auth.currentUser.value = UserAccount("u2", "b@example.com", null) }
+        repo.sync()
+
+        // 요청은 u1 항목으로 표시되고, u2 가 로그인한 지금은 u1 토큰이 없어(토큰 없이 → 401) u2 계정에 저장되지 않음
+        assertEquals(listOf("u1"), server.savedAccounts)
+        assertNull(BloomSession(auth, Provider { server }) { 0L }.token("u1", forceRefresh = false))
     }
 }

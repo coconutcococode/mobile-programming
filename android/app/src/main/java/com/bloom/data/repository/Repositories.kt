@@ -81,8 +81,8 @@ interface AuthRepository {
     suspend fun signInWithGoogle(activityContext: Context): Result<UserAccount>
     suspend fun signOut()
 
-    /** Firebase ID Token. 로그인 전이면 null. */
-    suspend fun idToken(forceRefresh: Boolean = false): String?
+    /** [uid] 계정의 Firebase ID Token. 그 계정이 로그인 중이 아니면 null(다른 계정 토큰을 돌려주지 않음) */
+    suspend fun idToken(uid: String, forceRefresh: Boolean = false): String?
 }
 
 /**

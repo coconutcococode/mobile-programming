@@ -14,6 +14,7 @@ import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Tag
 
 /**
  * Bloom 서버(NestJS) API.
@@ -61,11 +62,14 @@ interface BloomApi {
     @POST("gmp/v1/auth/google")
     suspend fun exchangeGoogleToken(@Header("Authorization") firebaseBearer: String): ApiResponse<TokenExchangeDto>
 
-    /** F02 내 즐겨찾기 목록(회원 API, Bloom 토큰 필요) */
+    /**
+     * F02 내 즐겨찾기 목록(회원 API, Bloom 토큰 필요).
+     * @Tag: 서버로 보내지 않고 요청에만 붙는 값. AuthInterceptor 가 이 계정의 토큰을 붙임
+     */
     @GET("gmp/v1/me/favorites")
-    suspend fun favorites(): ApiResponse<FavoriteListDto>
+    suspend fun favorites(@Tag account: AccountTag): ApiResponse<FavoriteListDto>
 
-    /** F01 즐겨찾기 저장. 같은 계정에 이미 있는 장소면 서버가 기존 항목을 돌려줌 */
+    /** F01 즐겨찾기 저장. 같은 계정에 이미 있는 장소면 서버가 기존 항목을 돌려줌. [account] 는 저장할 항목의 주인 계정 */
     @POST("gmp/v1/me/favorites")
-    suspend fun saveFavorite(@Body body: FavoriteSaveDto): ApiResponse<SavedFavoriteDto>
+    suspend fun saveFavorite(@Body body: FavoriteSaveDto, @Tag account: AccountTag): ApiResponse<SavedFavoriteDto>
 }

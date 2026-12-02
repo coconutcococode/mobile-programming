@@ -92,7 +92,7 @@ class RoomFavoriteRepository @Inject constructor(
      * shortcut: 서버에 별칭 수정 · 삭제 API 가 없어 로그인 직후 빈 기기만 복원(지운 항목이 되살아나지 않게), API 가 생기면 서버 목록과 맞추기
      */
     private suspend fun restore(uid: String) = syncMutex.withLock {
-        val items = server.list()
+        val items = server.list(uid)
         if (currentUid() != uid) return@withLock
         dao.restoreIfEmpty(
             uid,
@@ -118,7 +118,7 @@ class RoomFavoriteRepository @Inject constructor(
     private suspend fun upload(uid: String) {
         var firstFailure: Exception? = null
         for (entity in dao.unsent(uid).filter { canSave(it) }) {
-            // 보내는 중에 계정이 바뀌면 멈춤: 이전 계정 항목을 새 계정 토큰으로 보내지 않게
+            // 보내는 중에 계정이 바뀌면 멈춤(요청은 항목 주인 계정 토큰으로만 나가서 다른 계정에 저장되지는 않음)
             if (currentUid() != uid) return
             try {
                 send(uid, entity)
@@ -133,7 +133,7 @@ class RoomFavoriteRepository @Inject constructor(
 
     /** 서버에 보내고, 같은 계정이 로그인 중이며 그 항목이 그대로일 때만 서버 ID 를 기록(기록했으면 true) */
     private suspend fun send(uid: String, entity: FavoriteEntity): Boolean {
-        val saved = server.save(entity.placeId, entity.alias, entity.searchKeyword, entity.category, entity.centerLatitude, entity.centerLongitude)
+        val saved = server.save(uid, entity.placeId, entity.alias, entity.searchKeyword, entity.category, entity.centerLatitude, entity.centerLongitude)
         if (currentUid() != uid) return false
         return dao.markSent(uid, entity.id, entity.placeId, saved.id) > 0
     }

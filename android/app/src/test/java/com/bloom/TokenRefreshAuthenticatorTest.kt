@@ -1,5 +1,6 @@
 package com.bloom
 
+import com.bloom.core.network.AccountTag
 import com.bloom.core.network.AuthTokenProvider
 import com.bloom.core.network.TokenRefreshAuthenticator
 import okhttp3.Protocol
@@ -12,19 +13,22 @@ import org.junit.Test
 /** 401 응답 시 새 토큰으로 1회만 다시 요청 */
 class TokenRefreshAuthenticatorTest {
 
-    private fun unauthorized(authorization: String?, prior: Response? = null, code: Int = 401): Response {
+    private fun unauthorized(authorization: String?, prior: Response? = null, code: Int = 401, account: String? = "u1"): Response {
         val request = Request.Builder().url("http://localhost/gmp/v1/me/favorites")
             .apply { if (authorization != null) header("Authorization", authorization) }
+            .apply { if (account != null) tag(AccountTag::class.java, AccountTag(account)) }
             .build()
         return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("status")
             .priorResponse(prior).build()
     }
 
-    /** forceRefresh 로 불린 횟수를 세고 [fresh] 를 새 토큰으로 돌려줌 */
+    /** forceRefresh 로 불린 횟수와 요청한 계정을 기록하고 [fresh] 를 새 토큰으로 돌려줌 */
     private class Tokens(private val fresh: String?) : AuthTokenProvider {
         var refreshCalls = 0
-        override suspend fun token(forceRefresh: Boolean): String? {
+        val accounts = mutableListOf<String>()
+        override suspend fun token(accountUid: String, forceRefresh: Boolean): String? {
             if (forceRefresh) refreshCalls++
+            accounts += accountUid
             return fresh
         }
     }
@@ -36,6 +40,8 @@ class TokenRefreshAuthenticatorTest {
 
         assertEquals("Bearer new", retry?.header("Authorization"))
         assertEquals(1, tokens.refreshCalls)
+        // 새 토큰도 요청에 붙은 계정 것으로만
+        assertEquals(listOf("u1"), tokens.accounts)
     }
 
     @Test
@@ -52,6 +58,8 @@ class TokenRefreshAuthenticatorTest {
         assertNull(TokenRefreshAuthenticator(Tokens("same")).authenticate(null, unauthorized("Bearer same")))
         // 로그아웃 등으로 새 토큰을 못 받음
         assertNull(TokenRefreshAuthenticator(Tokens(null)).authenticate(null, unauthorized("Bearer old")))
+        // 어느 계정 요청인지 모르면 아무 계정 토큰도 붙이지 않음
+        assertNull(TokenRefreshAuthenticator(Tokens("new")).authenticate(null, unauthorized("Bearer old", account = null)))
     }
 
     @Test

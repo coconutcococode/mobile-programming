@@ -241,8 +241,8 @@ class FakeAuthRepository @Inject constructor() : AuthRepository {
         _currentUser.value = null
     }
 
-    override suspend fun idToken(forceRefresh: Boolean): String? =
-        if (_currentUser.value != null) "fake-firebase-id-token" else null
+    override suspend fun idToken(uid: String, forceRefresh: Boolean): String? =
+        if (_currentUser.value?.uid == uid) "fake-firebase-id-token" else null
 }
 
 @Singleton

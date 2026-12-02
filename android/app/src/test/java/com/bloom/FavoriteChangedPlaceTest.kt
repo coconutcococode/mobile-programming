@@ -56,7 +56,7 @@ class FavoriteChangedPlaceTest {
         override val currentUser: StateFlow<UserAccount?> = MutableStateFlow(UserAccount("u1", "test@example.com", null))
         override suspend fun signInWithGoogle(activityContext: Context) = Result.success(currentUser.value!!)
         override suspend fun signOut() = Unit
-        override suspend fun idToken(forceRefresh: Boolean): String? = null
+        override suspend fun idToken(uid: String, forceRefresh: Boolean): String? = null
     }
 
     /** [found] 에 있는 장소 ID 만 다시 찾아지고, 검색 · 주변은 [newStore] 를 돌려주며 요청을 기록 */

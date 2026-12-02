@@ -1,5 +1,6 @@
 package com.bloom.data.remote
 
+import com.bloom.core.network.AccountTag
 import com.bloom.core.network.BloomApi
 import com.bloom.core.network.dto.FavoriteDto
 import com.bloom.core.network.dto.FavoriteSaveDto
@@ -18,7 +19,9 @@ class FavoriteSync(private val api: BloomApi?) {
     fun canSave(searchKeyword: String, category: String?, centerLatitude: Double?, centerLongitude: Double?): Boolean =
         searchKeyword.isNotBlank() || (category != null && centerLatitude != null && centerLongitude != null)
 
+    /** [accountUid] 계정(항목 주인)의 토큰으로만 보냄 */
     suspend fun save(
+        accountUid: String,
         placeId: String,
         alias: String,
         searchKeyword: String,
@@ -34,8 +37,8 @@ class FavoriteSync(private val api: BloomApi?) {
                 center = LocationDto(requireNotNull(centerLatitude), requireNotNull(centerLongitude)),
             )
         }
-        return requireNotNull(api).saveFavorite(body).requireData().favorite
+        return requireNotNull(api).saveFavorite(body, AccountTag(accountUid)).requireData().favorite
     }
 
-    suspend fun list(): List<FavoriteDto> = requireNotNull(api).favorites().requireData().items
+    suspend fun list(accountUid: String): List<FavoriteDto> = requireNotNull(api).favorites(AccountTag(accountUid)).requireData().items
 }

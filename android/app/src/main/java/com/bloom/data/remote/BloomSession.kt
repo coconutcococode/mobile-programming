@@ -33,19 +33,19 @@ class BloomSession internal constructor(
     private var cached: Token? = null
 
     /**
-     * 로그인 전이면 null. 인터넷 문제(IOException)는 그대로 던져 시간 초과 · 오프라인 안내로,
-     * 서버가 교환을 거절하면 null(토큰 없이 보내 401 → 로그인 필요 안내)
+     * [accountUid] 계정이 로그인 중일 때만 그 계정 토큰, 아니면 null. 인터넷 문제(IOException)는 그대로 던져
+     * 시간 초과 · 오프라인 안내로, 서버가 교환을 거절하면 null(토큰 없이 보내 401 → 로그인 필요 안내)
      */
-    override suspend fun token(forceRefresh: Boolean): String? = mutex.withLock {
+    override suspend fun token(accountUid: String, forceRefresh: Boolean): String? = mutex.withLock {
         val uid = auth.currentUser.value?.uid ?: run { cached = null; return null }
+        if (uid != accountUid) return null
         cached?.takeIf { !forceRefresh && it.uid == uid && now() < it.expiresAtMillis - EXPIRY_MARGIN_MILLIS }
             ?.let { return it.value }
-        val firebase = auth.idToken(forceRefresh) ?: return null
-        // 토큰을 받는 사이 계정이 바뀌었으면 다른 계정 토큰일 수 있어 쓰지 않음(계정 A 칸에 B 토큰이 들어가지 않게)
-        if (auth.currentUser.value?.uid != uid) return null
+        // 그 계정이 발급한 Firebase 토큰만 받음: 중간에 계정이 A → B → A 로 바뀌어도 B 토큰이 A 칸에 들어가지 않게.
+        // 서버는 Firebase 토큰의 계정으로 Bloom 토큰을 만들어서, 받은 Bloom 토큰도 이 계정 것
+        val firebase = auth.idToken(uid, forceRefresh) ?: return null
         try {
             val data = api.get().exchangeGoogleToken("Bearer $firebase").requireData()
-            if (auth.currentUser.value?.uid != uid) return null
             Token(uid, data.accessToken, now() + data.expiresIn * 1_000).also { cached = it }.value
         } catch (e: CancellationException) {
             throw e

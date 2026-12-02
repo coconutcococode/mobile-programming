@@ -4,6 +4,7 @@ import com.bloom.core.model.AppError
 import com.bloom.core.model.LatLng
 import com.bloom.core.model.PlaceCategory
 import com.bloom.core.model.PlaceSearchCondition
+import com.bloom.core.network.AccountTag
 import com.bloom.core.network.BloomApi
 import com.bloom.core.network.NetworkModule
 import com.bloom.core.network.dto.ApiResponse
@@ -52,8 +53,8 @@ class RemotePlaceRepositoryTest {
             return json.decodeFromString(body)
         }
         override suspend fun exchangeGoogleToken(firebaseBearer: String): ApiResponse<TokenExchangeDto> = error("사용 안 함")
-        override suspend fun favorites(): ApiResponse<FavoriteListDto> = error("사용 안 함")
-        override suspend fun saveFavorite(body: FavoriteSaveDto): ApiResponse<SavedFavoriteDto> = error("사용 안 함")
+        override suspend fun favorites(account: AccountTag): ApiResponse<FavoriteListDto> = error("사용 안 함")
+        override suspend fun saveFavorite(body: FavoriteSaveDto, account: AccountTag): ApiResponse<SavedFavoriteDto> = error("사용 안 함")
         override suspend fun nearbyPlaces(body: NearbyRequestDto): ApiResponse<PlaceListDto> {
             nearbyBodies += body
             return json.decodeFromString(this.body)
