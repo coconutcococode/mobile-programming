@@ -69,6 +69,7 @@ test('multiple patterns serving the same complete journey select a timetable-bac
   const boardingStops = [{ lineId, patternId: 'z-with-timetable', stopSequence: 1 }];
   const { segment } = await match(patterns, boardingStops);
   assert.equal(segment.transit.matchStatus, 'MATCHED');
+  assert.deepEqual(segment.transit.arrivalTargets, []);
   assert.deepEqual(segment.transit.arrivalTarget, {
     mode: 'SUBWAY', lineId, stationId: '0222', patternId: 'z-with-timetable',
   });
@@ -195,6 +196,13 @@ test('unknown pattern IDs still fail reference validation', async () => {
   const { reference } = referenceFixture([pattern('known')]);
   const result = await reference.subway({ mode: 'SUBWAY', lineId, stationId: '0222', patternId: 'unknown' });
   assert.deepEqual(result, { status: 'MATCH_FAILED' });
+});
+
+test('unsupported subway lines keep an empty bus target list', async () => {
+  const { segment } = await match([], [], { vehicles: [{ name: '신분당선', type: '일반' }] });
+  assert.equal(segment.transit.matchStatus, 'UNSUPPORTED_AREA');
+  assert.equal(segment.transit.arrivalTarget, null);
+  assert.deepEqual(segment.transit.arrivalTargets, []);
 });
 
 test('route matching to arrival request returns only the selected direction and terminus', async (t) => {

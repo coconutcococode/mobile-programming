@@ -46,12 +46,10 @@ function subsequences<T extends { stopSequence: number }>(
 }
 
 function failed(matchStatus: TransitDetail['matchStatus'] = 'MATCH_FAILED'): TransitDetail {
-  return { matchStatus, arrivalTarget: null, timetableTarget: null, stops: null };
+  return { matchStatus, arrivalTarget: null, arrivalTargets: [], timetableTarget: null, stops: null };
 }
 
-function matchBus(segment: RouteSegment, names: string[], vehicles: ProviderVehicle[], references: References) {
-  const number = onlyVehicle(vehicles, normalized);
-  if (!number || names.length < 2) return failed();
+function matchBusRoute(segment: RouteSegment, names: string[], number: string, references: References) {
   const matches = references.busRoutes.filter(({ routeNumber }) => normalized(routeNumber) === number).flatMap((route) =>
     subsequences(route.stops, names.map(normalized), ({ stop }) => normalized(stop.name)).filter((stops) => {
       const first = stops[0].stop;
@@ -60,14 +58,50 @@ function matchBus(segment: RouteSegment, names: string[], vehicles: ProviderVehi
         (!segment.endLocation || distanceBetween(segment.endLocation, last) <= busStopRadiusMeters);
     }),
   );
-  if (matches.length !== 1) return failed();
+  if (matches.length !== 1) return undefined;
   const routeStops = matches[0];
   const [{ routeId, stopId, stopSequence }] = routeStops;
   const arrivalTarget: BusArrivalTarget = { mode: 'BUS', routeId, stopId, stopSequence };
   const stops = routeStops.map(({ stop }) => ({
     name: stop.name, location: { latitude: stop.latitude, longitude: stop.longitude },
   }));
-  return { matchStatus: 'MATCHED', arrivalTarget, timetableTarget: null, stops } satisfies TransitDetail;
+  return { arrivalTarget, stops };
+}
+
+function matchBus(
+  segment: RouteSegment, names: string[], vehicles: ProviderVehicle[], references: References,
+): TransitDetail {
+  if (names.length < 2) return failed();
+  const labels = new Map<string, string>();
+  for (const { name } of vehicles) {
+    const number = normalized(name);
+    if (number && !labels.has(number)) labels.set(number, name.trim());
+  }
+
+  const arrivalTargets: TransitDetail['arrivalTargets'] = [];
+  const seenTargets = new Set<string>();
+  let stops: RouteStop[] | null = null;
+  for (const [number, label] of labels) {
+    // Each alternative must independently match the full stop order and endpoint
+    // coordinates. A missing/ambiguous route must not discard the other buses.
+    const match = matchBusRoute(segment, names, number, references);
+    if (!match) continue;
+    const { routeId, stopId, stopSequence } = match.arrivalTarget;
+    const key = JSON.stringify([routeId, stopId, stopSequence]);
+    if (seenTargets.has(key)) continue;
+    seenTargets.add(key);
+    arrivalTargets.push({ label, arrivalTarget: match.arrivalTarget });
+    stops ??= match.stops;
+  }
+  if (!arrivalTargets.length) return failed();
+
+  return {
+    matchStatus: 'MATCHED',
+    // Count the supplied distinct buses, not only successful matches. Returning
+    // one survivor as the legacy target would mislabel a multi-bus segment.
+    arrivalTarget: labels.size === 1 ? arrivalTargets[0].arrivalTarget : null,
+    arrivalTargets, timetableTarget: null, stops,
+  };
 }
 
 function matchSubway(
@@ -131,8 +165,7 @@ export class RouteMatcherService {
         if (!stopNames || stopNames.length < 2) continue;
         if (mode === 'BUS') {
           // Query by the spelling supplied by Kakao. Comparison normalizes text after loading.
-          const number = onlyVehicle(vehicles, (name) => name);
-          if (number) busNumbers.add(number);
+          for (const { name } of vehicles ?? []) busNumbers.add(name);
         } else if (mode === 'SUBWAY') {
           const lineId = subwayLine(vehicles);
           if (lineId) subwayLines.add(lineId);
@@ -198,7 +231,8 @@ export class RouteMatcherService {
           ? null : { latitude: station.latitude, longitude: station.longitude },
       }));
       const transit: TransitDetail = {
-        matchStatus, arrivalTarget: matchStatus === 'MATCHED' ? arrivalTarget : null, timetableTarget, stops: verifiedStops,
+        matchStatus, arrivalTarget: matchStatus === 'MATCHED' ? arrivalTarget : null,
+        arrivalTargets: [], timetableTarget, stops: verifiedStops,
       };
       const directionLabel = pattern.headsign ? pattern.headsign + ' 방면' : directions[pattern.direction] ?? null;
       return { ...segment, directionLabel, transit };
