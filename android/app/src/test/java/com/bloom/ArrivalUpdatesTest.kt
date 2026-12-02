@@ -10,6 +10,7 @@ import com.bloom.core.model.GuideStepType
 import com.bloom.core.model.LatLng
 import com.bloom.core.model.NextDeparture
 import com.bloom.core.model.Place
+import com.bloom.core.model.RouteArrival
 import com.bloom.core.model.RouteCandidate
 import com.bloom.core.model.Segment
 import com.bloom.core.model.SubwayTarget
@@ -250,6 +251,23 @@ class ArrivalUpdatesTest {
         assertTrue(offline.dimmed)
 
         assertTrue(arrivalCardText(ArrivalState.Failed(3), TransitMode.SUBWAY).showRetry)
+    }
+
+    @Test
+    fun `버스 여러 대 구간은 카드와 알림에 버스별로 한 줄씩 보여 준다`() {
+        val multi = ArrivalInfo(
+            "171", 3, null, LocalTime.of(14, 2), ArrivalStatus.REALTIME, ArrivalSource.SEOUL_BUS,
+            routes = listOf(RouteArrival("171", 3, null), RouteArrival("272", 0, 15), RouteArrival("710", null, null)),
+        )
+        val card = arrivalCardText(ArrivalState.Live(multi), TransitMode.BUS)
+        assertEquals("171 3분 후", card.main)
+        assertEquals(listOf("272 곧 도착", "710 도착 예정 없음"), card.body)
+        assertEquals("171 3분 후 · 272 곧 도착 · 710 도착 예정 없음 (14:02 기준)", arrivalNotificationLine(ArrivalState.Live(multi)))
+        assertEquals("171 3분 후", arrivalCardText(ArrivalState.Offline(multi), TransitMode.BUS).main)
+
+        val none = multi.copy(firstMinutes = null, status = ArrivalStatus.NO_ARRIVALS, routes = multi.routes.map { it.copy(firstMinutes = null, secondMinutes = null) })
+        assertEquals("도착 예정 버스 없음", arrivalCardText(ArrivalState.Live(none), TransitMode.BUS).main)
+        assertEquals("171 · 272 · 710 도착 예정 없음 (14:02 기준)", arrivalNotificationLine(ArrivalState.Live(none)))
     }
 
     @Test
