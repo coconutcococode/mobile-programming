@@ -22,9 +22,11 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,6 +59,7 @@ import com.bloom.core.model.PlaceCategory
 import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.model.RecentDestination
 import com.bloom.data.fake.SamplePlaces
+import com.bloom.feature.place.LoginRequiredDialog
 import com.bloom.feature.place.PlaceDetailSheet
 import com.bloom.feature.place.SaveFavoriteDialog
 
@@ -64,7 +67,7 @@ import com.bloom.feature.place.SaveFavoriteDialog
  * S-01 홈(지도). 지도(배경) 위에 상단 검색창 + 하단 시트(즐겨찾기·최근 목적지)를 겹친다.
  * 상태: S-01-0 권한 전(서울시청 주변) · 내 위치 · S-01-5 오프라인(지도 대신 안내) · S-01-B1 안내 중 배너 · S-01-B2 이전 안내 중단 배너.
  * 시트는 3단(접힘 · 중간 · 펼침, 처음엔 중간, UI 설계서 2장). 탭을 옮겼다 돌아와도 높이 유지.
- * 지도 핀 → 장소 상세(S-09) ☆ → 즐겨찾기 이름 입력 → 저장 결과 배너.
+ * 지도 핀 → 장소 상세(S-09) ☆, 최근 목적지 줄의 ☆ → 즐겨찾기 이름 입력 → 저장 결과 배너.
  */
 @Composable
 fun HomeScreen(
@@ -91,6 +94,10 @@ fun HomeScreen(
     val savingPlace by viewModel.savingPlace.collectAsStateWithLifecycle()
     val recenterRequest by viewModel.recenterRequest.collectAsStateWithLifecycle()
     val recents by viewModel.recents.collectAsStateWithLifecycle()
+    val favoritePlaceIds by viewModel.favoritePlaceIds.collectAsStateWithLifecycle()
+    val savingRecent by viewModel.savingRecent.collectAsStateWithLifecycle()
+    // 비로그인 상태에서 최근 목적지 ☆를 눌렀을 때 로그인 안내(S-07-D3)
+    var showLoginDialog by rememberSaveable { mutableStateOf(false) }
     // 권한 창이 떠 있는 동안 고른 최근 목적지. null 이면 [내 위치 보기]에서 연 권한 창
     // rememberSaveable: 권한 창이 떠 있는 동안 화면이 다시 만들어져도(회전 등) 고른 목적지 유지
     var pendingRecent by rememberSaveable(stateSaver = RecentDestinationSaver) { mutableStateOf<RecentDestination?>(null) }
@@ -139,8 +146,10 @@ fun HomeScreen(
                 isLoggedIn = isLoggedIn,
                 favorites = favorites,
                 recents = recents,
+                favoritePlaceIds = favoritePlaceIds,
                 onFavoriteClick = onFavoriteClick,
                 onRecentClick = openRecent,
+                onRecentSave = { recent -> if (isLoggedIn) viewModel.startSavingRecent(recent) else showLoginDialog = true },
             )
         },
         // [내 위치 보기]는 시트 바로 위에 붙어 시트 높이를 따라 움직인다
@@ -216,16 +225,33 @@ fun HomeScreen(
             onDismiss = viewModel::cancelSaving,
         )
     }
+
+    savingRecent?.let { recent ->
+        SaveFavoriteDialog(
+            onSave = { alias -> viewModel.saveRecent(recent, alias) },
+            onDismiss = viewModel::cancelSavingRecent,
+            initialAlias = recent.query,
+        )
+    }
+
+    if (showLoginDialog) {
+        LoginRequiredDialog(
+            onLoginClick = { showLoginDialog = false; onLoginRequired() },
+            onDismiss = { showLoginDialog = false },
+        )
+    }
 }
 
-/** 하단 시트: 즐겨찾기 칩 · 최근 목적지(최대 20개, 최신순) */
+/** 하단 시트: 즐겨찾기 칩 · 최근 목적지(최대 20개, 최신순, 줄마다 ☆ 저장) */
 @Composable
 private fun HomeSheet(
     isLoggedIn: Boolean,
     favorites: List<Favorite>,
     recents: List<RecentDestination>,
+    favoritePlaceIds: Set<String>,
     onFavoriteClick: (Favorite) -> Unit,
     onRecentClick: (RecentDestination) -> Unit,
+    onRecentSave: (RecentDestination) -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = BloomDimens.ScreenHorizontal).padding(bottom = 24.dp),
@@ -256,7 +282,19 @@ private fun HomeSheet(
             ) {
                 Icon(Icons.Outlined.History, contentDescription = null, tint = BloomTheme.colors.textSecondary)
                 // 장소명은 저장 불가(카카오 정책)라 사용자가 입력한 검색어 표시
-                Text(recent.query, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp))
+                Text(
+                    recent.query,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f).padding(start = 12.dp),
+                )
+                val saved = recent.placeId in favoritePlaceIds
+                IconButton(onClick = { onRecentSave(recent) }) {
+                    Icon(
+                        if (saved) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                        contentDescription = if (saved) "${recent.query} 즐겨찾기에 저장됨" else "${recent.query} 즐겨찾기에 저장",
+                        tint = if (saved) MaterialTheme.colorScheme.primary else BloomTheme.colors.textSecondary,
+                    )
+                }
             }
         }
     }
