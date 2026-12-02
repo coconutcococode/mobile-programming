@@ -15,7 +15,6 @@ object BloomDimens {
     val MinTouchTarget = 48.dp     // 터치 영역 최소 48×48
     val PrimaryButtonHeight = 56.dp        // 주 버튼(S-03·S-04) 56dp
     val PrimaryButtonHeightCompact = 52.dp // 주 버튼(그 외) 52dp
-    val PrimaryButtonMaxWidth = 328.dp
     val BottomBarItemHeight = 64.dp
 }
 

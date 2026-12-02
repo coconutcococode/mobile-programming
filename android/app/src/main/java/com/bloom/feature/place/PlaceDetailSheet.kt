@@ -6,9 +6,11 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -42,7 +45,7 @@ import com.bloom.core.designsystem.toUserMessage
 import com.bloom.core.model.Place
 
 /**
- * S-09 장소 상세(시트). S-01 지도 핀 / S-06 지도 핀·목록 행에서 열린다.
+ * S-09 장소 상세(시트). S-01 지도 핀 · 최근 목적지 / S-06 지도 핀·목록 행에서 열린다.
  * 상태: 불러오는 중(S-09-2 스켈레톤), 오류(S-09-4, 다시 시도), 정상. 카카오맵 '자세히 보기' 링크.
  * TODO: 재검색 조건 기반 재조회는 #14 이후 교체
  */
@@ -119,13 +122,26 @@ private fun PlaceContent(place: Place, onDirections: (Place) -> Unit, onSave: (P
     Text("주소  ${place.address}", style = MaterialTheme.typography.bodyMedium)
     place.phone?.let { Text("전화  $it", style = MaterialTheme.typography.bodyMedium) }
     place.placeUrl?.let { url ->
-        BloomTextButton("카카오맵에서 자세히 보기", onClick = { linkFailed = !openPlacePage(context, url) })
+        // 글자 버튼 기본 안쪽 여백을 빼서 글자가 위 이름 · 주소와 같은 왼쪽 선에 오게
+        BloomTextButton(
+            "카카오맵에서 자세히 보기",
+            onClick = { linkFailed = !openPlacePage(context, url) },
+            contentPadding = PaddingValues(vertical = 8.dp),
+        )
     }
     if (linkFailed) NoticeBanner("카카오맵 장소 페이지를 열 수 없어요", tone = BannerTone.Warning)
-    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        // '길찾기'(212dp)를 '저장'(100dp)보다 크게 — 5.2 피츠의 법칙
-        BloomPrimaryButton("길찾기", onClick = { onDirections(place) }, modifier = Modifier.width(212.dp))
-        BloomSecondaryButton("☆ 저장", onClick = { onSave(place) }, modifier = Modifier.width(100.dp))
+    // 시트 좌우 여백에 꽉 맞춰 좌우 대칭. '길찾기'를 '저장'보다 두 배 넓게 — 5.2 피츠의 법칙. 두 버튼 높이도 같게
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BloomPrimaryButton("길찾기", onClick = { onDirections(place) }, modifier = Modifier.weight(2f))
+        BloomSecondaryButton(
+            "☆ 저장",
+            onClick = { onSave(place) },
+            modifier = Modifier.weight(1f).heightIn(min = BloomDimens.PrimaryButtonHeightCompact),
+        )
     }
 }
 
