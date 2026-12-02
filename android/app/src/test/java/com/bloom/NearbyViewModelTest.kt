@@ -49,7 +49,7 @@ class NearbyViewModelTest {
         override val currentUser: StateFlow<UserAccount?> = MutableStateFlow(UserAccount("u1", "test@example.com", null))
         override suspend fun signInWithGoogle(activityContext: Context) = Result.success(currentUser.value!!)
         override suspend fun signOut() = Unit
-        override suspend fun idToken(forceRefresh: Boolean): String? = null
+        override suspend fun idToken(uid: String, forceRefresh: Boolean): String? = null
     }
 
     /** [location] 이 완료될 때 현재 위치가 도착 */
@@ -69,6 +69,8 @@ class NearbyViewModelTest {
         }
         override suspend fun rename(favoriteId: String, alias: String) = Result.success(Unit)
         override suspend fun delete(favoriteId: String) = Result.success(Unit)
+        override suspend fun sync() = Result.success(Unit)
+        override suspend fun syncAfterSignIn() = Result.success(Unit)
         override suspend fun replacePlace(favoriteId: String, place: Place, condition: PlaceSearchCondition) = Result.success(Unit)
     }
 

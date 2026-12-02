@@ -115,6 +115,12 @@ class FavoritesViewModel internal constructor(
     val isOnline: StateFlow<Boolean> = isOnlineFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
+    init {
+        // 화면을 열 때 동기화 대기 항목을 서버로 보냄(다시 연결될 때 전송은 앱 전체에서, BloomApplication).
+        // 실패는 조용히 넘김(항목에 '동기화 대기'가 그대로 보이고 다음 연결 때 다시 보냄)
+        viewModelScope.launch { favoriteRepository.sync() }
+    }
+
     /** 별칭 수정 창(S-07-D1)을 연 항목. 화면 회전 후에도 창 유지 */
     private val _editing = MutableStateFlow<Favorite?>(null)
     val editing: StateFlow<Favorite?> = _editing.asStateFlow()

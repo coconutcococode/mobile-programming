@@ -1,14 +1,20 @@
 package com.bloom.core.network
 
 import com.bloom.core.network.dto.ApiResponse
+import com.bloom.core.network.dto.FavoriteListDto
+import com.bloom.core.network.dto.FavoriteSaveDto
 import com.bloom.core.network.dto.NearbyRequestDto
 import com.bloom.core.network.dto.PlaceDetailDto
 import com.bloom.core.network.dto.PlaceListDto
+import com.bloom.core.network.dto.SavedFavoriteDto
+import com.bloom.core.network.dto.TokenExchangeDto
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Tag
 
 /**
  * Bloom 서버(NestJS) API.
@@ -51,4 +57,19 @@ interface BloomApi {
     /** P03 주변 장소. 서버가 반경 500m, 거리순, 최대 10개로 조회. 본문에 명세 밖 필드가 있으면 서버가 400 */
     @POST("gmp/v1/places/nearby")
     suspend fun nearbyPlaces(@Body body: NearbyRequestDto): ApiResponse<PlaceListDto>
+
+    /** A01 로그인 토큰 교환. Firebase ID 토큰을 직접 넣어 보냄(회원 API 가 아니라 인터셉터가 Bloom 토큰을 붙이지 않음) */
+    @POST("gmp/v1/auth/google")
+    suspend fun exchangeGoogleToken(@Header("Authorization") firebaseBearer: String): ApiResponse<TokenExchangeDto>
+
+    /**
+     * F02 내 즐겨찾기 목록(회원 API, Bloom 토큰 필요).
+     * @Tag: 서버로 보내지 않고 요청에만 붙는 값. AuthInterceptor 가 이 계정의 토큰을 붙임
+     */
+    @GET("gmp/v1/me/favorites")
+    suspend fun favorites(@Tag account: AccountTag): ApiResponse<FavoriteListDto>
+
+    /** F01 즐겨찾기 저장. 같은 계정에 이미 있는 장소면 서버가 기존 항목을 돌려줌. [account] 는 저장할 항목의 주인 계정 */
+    @POST("gmp/v1/me/favorites")
+    suspend fun saveFavorite(@Body body: FavoriteSaveDto, @Tag account: AccountTag): ApiResponse<SavedFavoriteDto>
 }

@@ -37,6 +37,8 @@ data class FavoriteEntity(
     val centerLatitude: Double?,
     val centerLongitude: Double?,
     val updatedAtMillis: Long,
+    /** 서버(F01)에 저장된 즐겨찾기 ID. null 이면 아직 서버에 보내지 못한 항목(동기화 대기) */
+    val serverId: String? = null,
 )
 
 /** 오프라인에서 생긴 변경(추가·별칭 수정·삭제)을 서버로 보내기 전까지 쌓아 두는 계정별 대기열. */
@@ -66,6 +68,30 @@ interface FavoriteDao {
 
     @Query("SELECT COUNT(*) FROM favorites WHERE accountUid = :accountUid")
     suspend fun count(accountUid: String): Int
+
+    /** 아직 서버에 보내지 못한 항목 */
+    @Query("SELECT * FROM favorites WHERE accountUid = :accountUid AND serverId IS NULL")
+    suspend fun unsent(accountUid: String): List<FavoriteEntity>
+
+    /**
+     * 서버 저장 확인을 기록. 보낸 그 장소가 그대로 남아 있을 때만 서버 ID 칸만 바꿈(바꾼 줄 수).
+     * 보내는 사이 지웠거나 장소를 바꿨으면 0: 지운 항목을 되살리거나 바꾼 별칭을 되돌리지 않게.
+     * 별칭 · 검색 조건은 비교하지 않음: 서버는 같은 장소를 다시 저장하면 기존 항목을 그대로 돌려주고 수정 API 가 없어,
+     * 다시 보내도 서버 값은 그대로(저장 뒤 별칭 · 조건 수정은 기기에만 반영)
+     */
+    @Query("UPDATE favorites SET serverId = :serverId WHERE accountUid = :accountUid AND id = :id AND placeId = :placeId")
+    suspend fun markSent(accountUid: String, id: String, placeId: String, serverId: String): Int
+
+    /**
+     * 기기 목록이 비어 있을 때만 서버 목록으로 채움(채웠으면 true).
+     * @Transaction: 확인과 저장을 한 묶음으로. 중간에 실패하거나 취소되면 모두 되돌려 다음에 다시 복원할 수 있게
+     */
+    @Transaction
+    suspend fun restoreIfEmpty(accountUid: String, entities: List<FavoriteEntity>): Boolean {
+        if (count(accountUid) > 0) return false
+        entities.forEach { upsert(it) }
+        return true
+    }
 
     /** 지운 줄 수. 다른 계정 항목이면 0 */
     @Query("DELETE FROM favorites WHERE accountUid = :accountUid AND id = :id")
@@ -129,7 +155,7 @@ interface RecentDestinationDao {
 
 @Database(
     entities = [FavoriteEntity::class, PendingFavoriteChangeEntity::class, RecentDestinationEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class BloomDatabase : RoomDatabase() {
@@ -172,6 +198,13 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/** 버전 3 → 4: 즐겨찾기 서버 동기화용 서버 ID 칸 추가(기존 항목은 null = 동기화 대기) */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `favorites` ADD COLUMN `serverId` TEXT")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -179,7 +212,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): BloomDatabase =
         Room.databaseBuilder(context, BloomDatabase::class.java, "bloom.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
     @Provides

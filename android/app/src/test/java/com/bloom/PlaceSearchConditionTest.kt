@@ -22,7 +22,7 @@ class PlaceSearchConditionTest {
         override val currentUser: StateFlow<UserAccount?> = MutableStateFlow(UserAccount("u1", "test@example.com", null))
         override suspend fun signInWithGoogle(activityContext: Context) = Result.success(currentUser.value!!)
         override suspend fun signOut() = Unit
-        override suspend fun idToken(forceRefresh: Boolean): String? = null
+        override suspend fun idToken(uid: String, forceRefresh: Boolean): String? = null
     }
 
     private val gps = LatLng(37.5662952, 126.9779451)

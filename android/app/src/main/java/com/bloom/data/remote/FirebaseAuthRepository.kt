@@ -74,8 +74,9 @@ class FirebaseAuthRepository @Inject constructor(
      * 토큰을 못 받으면(인터넷 끊김, 계정 만료 등) null: 요청은 Authorization 없이 보내고 응답(401 등)은 서버가 판단.
      * Firebase 예외가 OkHttp 인터셉터 밖으로 새면 앱이 꺼질 수 있어서 여기서 막음
      */
-    override suspend fun idToken(forceRefresh: Boolean): String? = try {
-        auth.currentUser?.getIdToken(forceRefresh)?.await()?.token
+    override suspend fun idToken(uid: String, forceRefresh: Boolean): String? = try {
+        // uid 확인과 토큰 발급을 같은 사용자 객체에서: 확인 뒤 계정이 바뀌어도 받은 토큰은 이 계정 것
+        auth.currentUser?.takeIf { it.uid == uid }?.getIdToken(forceRefresh)?.await()?.token
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

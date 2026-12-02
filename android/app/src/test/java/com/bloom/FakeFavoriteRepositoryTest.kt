@@ -22,7 +22,7 @@ class FakeFavoriteRepositoryTest {
             MutableStateFlow(UserAccount(uid = "u1", email = "test@example.com", displayName = "테스트"))
         override suspend fun signInWithGoogle(activityContext: Context) = Result.success(currentUser.value!!)
         override suspend fun signOut() = Unit
-        override suspend fun idToken(forceRefresh: Boolean): String? = null
+        override suspend fun idToken(uid: String, forceRefresh: Boolean): String? = null
     }
 
     @Test
