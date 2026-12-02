@@ -7,4 +7,6 @@
     <color name="notif_arrival_background">#E6F0FA</color>
     <color name="notif_button_primary">#2F4B6B</color>
     <color name="notif_button_on_primary">#FFFFFF</color>
+    <!-- S-05 잠금화면 안내 배경(라이트 · 다크 같음) -->
+    <color name="lock_screen_background">#28374D</color>
 </resources>

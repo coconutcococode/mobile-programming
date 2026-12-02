@@ -9,7 +9,6 @@ import android.content.Intent
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
-import com.bloom.MainActivity
 import com.bloom.R
 import com.bloom.core.model.GuideSession
 import com.bloom.core.model.GuideStepType
@@ -17,7 +16,7 @@ import com.bloom.core.model.TransitMode
 
 /**
  * S-05 잠금화면 진행 중 알림. 잠금 해제 없이 단계 버튼(승차·하차 완료·다음 단계·재탐색·종료)을 누를 수 있다.
- * 알림을 누르면 안내 진행 화면(S-04)으로 간다.
+ * 알림을 누르면 잠금화면 위에 안내 화면([GuideLockScreenActivity])이 뜨고, 위로 밀면 잠금을 풀고 안내 진행 화면(S-04)으로 간다.
  * 모양은 UI 설계서 시안대로 직접 그린다(펼침: 제목, 안내, 도착 정보 칸, 단계 버튼 / 접힘: 제목 + 한 줄).
  * 머리글(앱 이름, 도착 예정 · 단계)은 시스템이 그린다. 제목 · 본문도 같이 넣어 화면 읽기 · 기본 모양으로 보이는 곳에서 쓰인다.
  */
@@ -48,12 +47,11 @@ object GuideNotification {
     }
 
     fun build(context: Context, session: GuideSession?): Notification {
-        val openGuide = PendingIntent.getActivity(
+        // 알림을 누르면 잠금을 풀지 않고 잠금화면 위에 안내 화면(S-05)이 뜬다. 거기서 위로 밀면 잠금 해제 후 S-04
+        val openLockScreen = PendingIntent.getActivity(
             context,
             0,
-            Intent(context, MainActivity::class.java)
-                .setAction(MainActivity.ACTION_OPEN_GUIDE)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            Intent(context, GuideLockScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val content = session?.let(::content)
@@ -62,7 +60,7 @@ object GuideNotification {
             .setContentTitle(content?.title ?: "길안내 준비 중")
             .setContentText(session?.let(::contentText).orEmpty())
             .setSubText(content?.header)
-            .setContentIntent(openGuide)
+            .setContentIntent(openLockScreen)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
