@@ -202,4 +202,24 @@ class RemotePlaceRepositoryTest {
         api.detailBody = null
         assertEquals(AppError.NotFound, repo.findPlace("7777", condition).exceptionOrNull()?.toAppError())
     }
+
+    @Test
+    fun `검색 결과는 1분 안에 고른 장소만 재사용하고 그 뒤에는 서버에 다시 확인한다`() = runTest {
+        var clock = 0L
+        val api = RecordingApi(json, seoulStation)
+        api.detailBody = """
+            {"success":true,"data":{"place":{"source":"KAKAO","placeId":"8121","name":"서울역",
+             "location":{"latitude":37.5547,"longitude":126.9707}}},"meta":{"requestId":"d1","timestamp":"t"}}
+        """.trimIndent()
+        val repo = RemotePlaceRepository(api, FakePlaceRepository()) { clock }
+        repo.search("서울역", null)
+
+        clock = 59_000
+        repo.findPlace("8121", PlaceSearchCondition(query = "서울역"))
+        assertEquals(0, api.detailRequests.size)
+
+        clock = 61_000
+        repo.findPlace("8121", PlaceSearchCondition(query = "서울역"))
+        assertEquals(1, api.detailRequests.size)
+    }
 }
