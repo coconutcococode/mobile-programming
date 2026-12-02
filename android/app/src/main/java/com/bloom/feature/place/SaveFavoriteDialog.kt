@@ -16,17 +16,18 @@ import androidx.compose.ui.unit.dp
 import com.bloom.core.designsystem.theme.BloomTheme
 
 /**
- * 장소 상세(S-09)에서 ☆ 저장할 때 즐겨찾기 이름(별칭)을 입력받는다.
- * 지도 핀 · 주변 목록에서 연 장소는 사용자가 입력한 검색어가 없다. 별칭 · 검색어 칸에는 장소 이름(카카오 데이터)을
- * 넣지 않고 사용자가 친 글자만 넣기로 해서(NFR-11, 팀 합의 11/22) 저장 전에 이름을 직접 적게 한다.
+ * ☆ 저장(장소 상세 S-09, 경로 상세 S-03, 홈 최근 목적지)할 때 즐겨찾기 이름(별칭)을 입력받는다.
+ * 별칭 · 검색어 칸에는 장소 이름(카카오 데이터)을 넣지 않고 사용자가 친 글자만 넣기로 해서(NFR-11, 팀 합의 11/22)
+ * 저장 전에 이름을 직접 적게 한다. [initialAlias] 는 사용자가 검색창에 직접 친 검색어만 넘긴다(지도 핀 · 주변은 빈 값).
  */
 @Composable
 fun SaveFavoriteDialog(
     onSave: (alias: String) -> Unit,
     onDismiss: () -> Unit,
+    initialAlias: String = "",
 ) {
     // rememberSaveable: 화면을 돌려도 입력 중인 글자가 남게
-    var alias by rememberSaveable { mutableStateOf("") }
+    var alias by rememberSaveable { mutableStateOf(initialAlias.take(MAX_ALIAS_LENGTH)) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("즐겨찾기 이름") },
@@ -43,6 +44,21 @@ fun SaveFavoriteDialog(
             }
         },
         confirmButton = { TextButton(onClick = { onSave(alias.trim()) }, enabled = alias.isNotBlank()) { Text("저장") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+    )
+}
+
+/** S-07-D3 로그인 안내: 비로그인 상태에서 ☆를 눌렀을 때 */
+@Composable
+fun LoginRequiredDialog(
+    onLoginClick: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("로그인이 필요해요") },
+        text = { Text("즐겨찾기는 Google 계정에 저장돼요.") },
+        confirmButton = { TextButton(onClick = onLoginClick) { Text("로그인하러 가기") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
     )
 }

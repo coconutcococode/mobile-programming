@@ -15,12 +15,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -40,25 +51,77 @@ import com.bloom.core.designsystem.theme.BloomTheme
 import com.bloom.core.map.KakaoMapView
 import com.bloom.core.model.RouteCandidate
 import com.bloom.core.navigation.RouteDetailRoute
+import com.bloom.data.repository.AuthRepository
+import com.bloom.data.repository.FavoriteRepository
 import com.bloom.data.repository.GuideSessionRepository
 import com.bloom.data.repository.RouteRepository
+import com.bloom.feature.place.LoginRequiredDialog
+import com.bloom.feature.place.SaveFavoriteDialog
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class RouteDetailViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+class RouteDetailViewModel internal constructor(
+    route: RouteDetailRoute,
     routeRepository: RouteRepository,
     private val guideSessionRepository: GuideSessionRepository,
+    private val favoriteRepository: FavoriteRepository,
+    authRepository: AuthRepository,
 ) : ViewModel() {
 
+    /** Hilt 가 쓰는 생성자. 화면 인자 읽기(toRoute)는 안드로이드 Bundle 이 필요해서, 단위 테스트는 인자를 바로 받는 생성자를 쓴다. */
+    @Inject constructor(
+        savedStateHandle: SavedStateHandle,
+        routeRepository: RouteRepository,
+        guideSessionRepository: GuideSessionRepository,
+        favoriteRepository: FavoriteRepository,
+        authRepository: AuthRepository,
+    ) : this(savedStateHandle.toRoute<RouteDetailRoute>(), routeRepository, guideSessionRepository, favoriteRepository, authRepository)
+
     /** 경로는 메모리에만 있으므로 프로세스가 재시작되면 null 일 수 있다. */
-    val candidate: RouteCandidate? =
-        routeRepository.findCandidate(savedStateHandle.toRoute<RouteDetailRoute>().candidateId)
+    val candidate: RouteCandidate? = routeRepository.findCandidate(route.candidateId)
+
+    /** 목적지를 고른 화면의 재검색 조건(#14). ☆ 저장 때 목적지와 함께 저장 */
+    private val condition = route.condition
+
+    /** ☆ 저장 창의 처음 이름: 사용자가 검색창에 직접 친 검색어만(NFR-11). 주변 · 지도 핀에서 왔으면 빈 칸 */
+    val initialAlias: String = condition.query.orEmpty()
+
+    val isLoggedIn: StateFlow<Boolean> = authRepository.currentUser
+        .map { it != null }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, authRepository.currentUser.value != null)
+
+    /** 목적지가 이미 즐겨찾기에 있으면 채운 별 */
+    val isSaved: StateFlow<Boolean> = favoriteRepository.observeFavorites()
+        .map { list -> candidate != null && list.any { it.placeId == candidate.destination.id } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** 저장 결과 안내(스낵바 한 번). 보여 준 뒤 [messageShown] */
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    fun save(alias: String) {
+        val place = candidate?.destination ?: return
+        viewModelScope.launch {
+            _message.value = favoriteRepository.add(place, alias = alias, condition = condition)
+                .fold(onSuccess = { "즐겨찾기에 저장했어요" }, onFailure = { "저장하지 못했어요. 다시 시도해 주세요" })
+        }
+    }
+
+    fun showAlreadySaved() {
+        _message.value = "이미 즐겨찾기에 있어요"
+    }
+
+    fun messageShown() {
+        _message.value = null
+    }
 
     /** S-03-B1: 다른 안내가 진행 중이면 '안내 시작' 비활성 */
     val hasActiveGuide: StateFlow<Boolean> = guideSessionRepository.session
@@ -75,16 +138,30 @@ class RouteDetailViewModel @Inject constructor(
 
 /**
  * S-03 경로 상세. '안내 시작' 때 알림 권한이 없으면 먼저 묻는다(S-03-D1).
- * 상단 지도에 구간별 색 경로선. TODO(트랙 B): 즐겨찾기 별 — 재검색 조건(#14) 이후.
+ * 상단 지도에 구간별 색 경로선. 상단 ☆: 목적지를 즐겨찾기에 저장(비로그인이면 로그인 안내 S-07-D3).
  */
 @Composable
 fun RouteDetailScreen(
     onBack: () -> Unit,
     onGuideStarted: () -> Unit,
     onOpenActiveGuide: () -> Unit,
+    onLoginRequired: () -> Unit,
     viewModel: RouteDetailViewModel = hiltViewModel(),
 ) {
     val hasActiveGuide by viewModel.hasActiveGuide.collectAsStateWithLifecycle()
+    val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
+    val isSaved by viewModel.isSaved.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    // rememberSaveable: 이름 입력 중 화면을 돌려도 창이 남게
+    var showSaveDialog by rememberSaveable { mutableStateOf(false) }
+    var showLoginDialog by rememberSaveable { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(message) {
+        message?.let {
+            snackbar.showSnackbar(it)
+            viewModel.messageShown()
+        }
+    }
     val candidate = viewModel.candidate
     val context = LocalContext.current
     val startGuide = { if (viewModel.startGuide()) onGuideStarted() }
@@ -92,7 +169,32 @@ fun RouteDetailScreen(
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { startGuide() }
 
     Scaffold(
-        topBar = { BloomTopBar(title = "경로 상세", onBack = onBack) },
+        topBar = {
+            BloomTopBar(
+                title = "경로 상세",
+                onBack = onBack,
+                actions = {
+                    if (candidate != null) {
+                        IconButton(
+                            onClick = {
+                                when {
+                                    !isLoggedIn -> showLoginDialog = true
+                                    isSaved -> viewModel.showAlreadySaved()
+                                    else -> showSaveDialog = true
+                                }
+                            },
+                        ) {
+                            Icon(
+                                if (isSaved) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                                contentDescription = if (isSaved) "즐겨찾기에 저장됨" else "즐겨찾기에 저장",
+                                tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (candidate != null) {
@@ -133,6 +235,20 @@ fun RouteDetailScreen(
                 RouteSummary(candidate, hasActiveGuide, onOpenActiveGuide)
             }
         }
+    }
+
+    if (showSaveDialog) {
+        SaveFavoriteDialog(
+            onSave = { alias -> showSaveDialog = false; viewModel.save(alias) },
+            onDismiss = { showSaveDialog = false },
+            initialAlias = viewModel.initialAlias,
+        )
+    }
+    if (showLoginDialog) {
+        LoginRequiredDialog(
+            onLoginClick = { showLoginDialog = false; onLoginRequired() },
+            onDismiss = { showLoginDialog = false },
+        )
     }
 }
 

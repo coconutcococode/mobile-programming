@@ -51,8 +51,24 @@ import kotlinx.serialization.Serializable
         get() = searchCondition(searchQuery, category, centerLatitude, centerLongitude)
 }
 
-/** S-03 경로 상세. 후보는 메모리(RouteRepository)에 있으므로 ID 만 넘긴다. */
-@Serializable data class RouteDetailRoute(val candidateId: String)
+/**
+ * S-03 경로 상세. 후보는 메모리(RouteRepository)에 있으므로 ID 만 넘긴다.
+ * 재검색 조건은 경로 후보(S-02)가 받은 그대로 넘겨 ☆ 저장 때 목적지와 함께 저장한다([RouteCandidatesRoute] 와 같은 규칙).
+ */
+@Serializable data class RouteDetailRoute(
+    val candidateId: String,
+    val searchQuery: String? = null,
+    val category: PlaceCategory? = null,
+    val centerLatitude: Double? = null,
+    val centerLongitude: Double? = null,
+) {
+    constructor(candidateId: String, condition: PlaceSearchCondition) : this(
+        candidateId, condition.query, condition.category, condition.center?.latitude, condition.center?.longitude,
+    )
+
+    val condition: PlaceSearchCondition
+        get() = searchCondition(searchQuery, category, centerLatitude, centerLongitude)
+}
 
 @Serializable data object GuideRoute              // S-04 안내 진행(앱 내) — 하단 탭 숨김
 /** S-08-P1 위치 권한 안내. 경로 후보에서 왔으면 목적지를 받아 권한을 켜고 돌아왔을 때 바로 같은 목적지로 검색 */
