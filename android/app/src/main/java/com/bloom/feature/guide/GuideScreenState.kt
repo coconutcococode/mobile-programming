@@ -236,12 +236,19 @@ fun arrivalCardText(state: ArrivalState, mode: TransitMode?): ArrivalCardText = 
  * 잠금화면 알림(S-05)의 도착 정보 한 줄. FR-03 형식: "150번 3분 후 · 다음 11분 후 (14:02 기준)".
  * 시간표 기준이면 "2호선 시간표 기준 약 3분 후 · 다음 약 8분 후 (14:02 기준)", 오류 중 시간표가 있으면 "시간표 기준 약 7분 후"
  */
-fun arrivalNotificationLine(state: ArrivalState): String = when (state) {
+fun arrivalNotificationLine(state: ArrivalState): String {
+    val main = arrivalNotificationMain(state)
+    val baseTime = arrivalNotificationBaseTime(state) ?: return main
+    return if (state is ArrivalState.Offline) "$main · $baseTime" else "$main ($baseTime)"
+}
+
+/** 알림 도착 줄에서 기준 시각을 뺀 본문. 펼친 알림은 기준 시각을 오른쪽에 따로 둔다 */
+fun arrivalNotificationMain(state: ArrivalState): String = when (state) {
     ArrivalState.Loading -> "도착 정보 확인 중…"
     is ArrivalState.Live -> buildString {
         val info = state.info
         when {
-            // 버스 여러 대: "272 3분 후 · 171 7분 후 · 710 도착 예정 없음 외 2대 (14:02 기준)"
+            // 버스 여러 대: "272 3분 후 · 171 7분 후 · 710 도착 예정 없음 외 2대"
             info.isMultiRoute && info.status == ArrivalStatus.NO_ARRIVALS ->
                 append(
                     (listOf(info.routes.take(MAX_ROUTE_LINES).joinToString(" · ") { it.label }) + listOfNotNull(info.hiddenRoutesText()))
@@ -255,11 +262,17 @@ fun arrivalNotificationLine(state: ArrivalState): String = when (state) {
             }
             else -> appendSingle(info)
         }
-        append(" (${info.baseTimeText()} 기준)")
     }
     is ArrivalState.Unavailable -> if (state.status == ArrivalStatus.UNSUPPORTED_AREA) "실시간 미제공 지역" else "실시간 정보 미제공"
     is ArrivalState.Failed -> state.timetable?.let { "시간표 기준 ${timetableMinutesText(it.minutes)}" } ?: "실시간 도착 정보를 불러올 수 없어요"
-    is ArrivalState.Offline -> state.last?.let { "연결 끊김 · ${it.baseTimeText()} 기준" } ?: "연결 끊김"
+    is ArrivalState.Offline -> "연결 끊김"
+}
+
+/** 알림 도착 줄의 기준 시각("14:02 기준"). 실시간 값이 있을 때와 연결이 끊겨 마지막 값을 보여 줄 때만 */
+fun arrivalNotificationBaseTime(state: ArrivalState): String? = when (state) {
+    is ArrivalState.Live -> "${state.info.baseTimeText()} 기준"
+    is ArrivalState.Offline -> state.last?.let { "${it.baseTimeText()} 기준" }
+    else -> null
 }
 
 /** 노선 하나: "150번 3분 후 · 다음 11분 후" */

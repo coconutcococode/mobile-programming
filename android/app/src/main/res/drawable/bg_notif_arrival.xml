@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 잠금화면 알림의 도착 정보 칸 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/notif_arrival_background" />
+    <corners android:radius="8dp" />
+</shape>

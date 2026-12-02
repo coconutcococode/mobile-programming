@@ -11,6 +11,7 @@ import com.bloom.data.fake.FakeRouteRepository
 import com.bloom.data.repository.RouteRepository
 import com.bloom.data.session.InMemoryGuideSessionRepository
 import com.bloom.feature.guide.GuideNotification
+import com.bloom.feature.guide.GuideService
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +59,26 @@ class GuideSessionRepositoryTest {
         now = 10_000 + 6 * 60_000; repo.onTick()
         assertTrue(repo.session.value!!.isAtAlightingStation)
         assertEquals("홍대입구역에서 내리세요", GuideNotification.statusText(repo.session.value!!))
+    }
+
+    @Test
+    fun `승차 대기 알림은 승차를 채운 버튼으로, 도착 정보를 칸으로 보여 준다`() = runTest {
+        startSubwayRoute()
+        val walking = GuideNotification.content(repo.session.value!!)
+        assertNull(walking.arrivalMain) // 승차 전 단계가 아니면 도착 정보 칸 없음
+        assertEquals(walking.detail, walking.collapsedLine)
+
+        val ewha = repo.session.value!!.steps[1].segment!!.path.first()
+        now = 5_000; repo.onLocation(fix(ewha))
+        repo.updateArrival(ArrivalState.Loading)
+        val session = repo.session.value!!
+        val waiting = GuideNotification.content(session)
+
+        assertEquals(session.currentStep.title, waiting.title)
+        assertEquals("승차" to GuideService.ACTION_BOARD, waiting.primaryAction)
+        assertEquals("도착 정보 확인 중…", waiting.arrivalMain)
+        assertNull(waiting.arrivalBaseTime)
+        assertEquals("도착 예정 ${session.route.arrivalTime} · 2 / ${session.steps.size}단계", waiting.header)
     }
 
     @Test

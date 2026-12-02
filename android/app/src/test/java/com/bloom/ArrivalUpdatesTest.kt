@@ -23,7 +23,9 @@ import com.bloom.feature.guide.ArrivalPolling
 import com.bloom.feature.guide.ArrivalQuery
 import com.bloom.feature.guide.GuideBanner
 import com.bloom.feature.guide.arrivalCardText
+import com.bloom.feature.guide.arrivalNotificationBaseTime
 import com.bloom.feature.guide.arrivalNotificationLine
+import com.bloom.feature.guide.arrivalNotificationMain
 import com.bloom.feature.guide.arrivalTarget
 import com.bloom.feature.guide.arrivalTargets
 import com.bloom.feature.guide.guideBanners
@@ -229,6 +231,15 @@ class ArrivalUpdatesTest {
     }
 
     // ── 화면·알림 글자 ─────────────────────────
+
+    @Test
+    fun `펼친 알림의 도착 정보 칸은 본문과 기준 시각을 나눠 보여 준다`() {
+        assertEquals("2호선 2분 후 · 다음 7분 후", arrivalNotificationMain(ArrivalState.Live(info)))
+        assertEquals("14:02 기준", arrivalNotificationBaseTime(ArrivalState.Live(info)))
+        assertEquals("연결 끊김", arrivalNotificationMain(ArrivalState.Offline(info)))
+        assertEquals("14:02 기준", arrivalNotificationBaseTime(ArrivalState.Offline(info)))
+        assertNull(arrivalNotificationBaseTime(ArrivalState.Unavailable(ArrivalStatus.UNSUPPORTED_AREA)))
+    }
 
     @Test
     fun `잠금화면 알림 한 줄은 FR-03 형식이고, 연결이 끊기면 기준 시각만 남긴다`() {

@@ -1,4 +1,10 @@
 <resources>
     <color name="bloom_window_background">#F5FAFF</color>
     <color name="ic_launcher_background">#2F4B6B</color>
+    <!-- 잠금화면 알림(S-05). 알림 배경은 시스템이 그려서 앱 설정이 아니라 기기 라이트·다크를 따른다 -->
+    <color name="notif_text_primary">#1E2F42</color>
+    <color name="notif_text_secondary">#5A6B7E</color>
+    <color name="notif_arrival_background">#E6F0FA</color>
+    <color name="notif_button_primary">#2F4B6B</color>
+    <color name="notif_button_on_primary">#FFFFFF</color>
 </resources>
