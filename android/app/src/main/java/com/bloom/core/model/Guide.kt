@@ -36,8 +36,8 @@ enum class ArrivalSource {
  * 승차 전 도착 정보(FR-03). 항상 기준 시각과 함께 표시한다(NFR-03).
  * [ArrivalStatus.NO_ARRIVALS] 면 [firstMinutes], [secondMinutes] 가 null 이다.
  * 시간표에서 만든 값이면 [source] 가 [ArrivalSource.PUBLIC_SUBWAY_TIMETABLE] 이다(도착 예정 없음 포함).
- * @param routes 버스 여러 대가 묶인 구간의 버스별 값(먼저 오는 순, 도착 예정 없는 버스는 뒤). 이때 [routeLabel],
- *   [firstMinutes], [secondMinutes] 는 가장 먼저 오는 버스의 값이다. 버스 하나면 비어 있다.
+ * @param routes 버스 여러 대가 묶인 구간의 버스별 값(먼저 오는 순, 도착 예정 없는 버스는 뒤). 대조된 버스가 하나뿐이어도
+ *   채운다. 이때 [routeLabel], [firstMinutes], [secondMinutes] 는 가장 먼저 오는 버스의 값이다. 버스 하나인 구간이면 비어 있다.
  */
 data class ArrivalInfo(
     val routeLabel: String,

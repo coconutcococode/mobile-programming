@@ -153,8 +153,8 @@ private fun ArrivalInfo.title() = if (source.isTimetable) "시간표 기준 도�
 
 private fun ArrivalInfo.sourceLabel() = if (source.isTimetable) "공공데이터포털" else "서울특별시"
 
-/** 버스 여러 대가 묶인 구간이라 버스별 줄로 보여 줄지(#75) */
-private val ArrivalInfo.isMultiRoute: Boolean get() = routes.size > 1
+/** 버스 여러 대가 묶인 구간이라 버스 번호를 붙여 버스별 줄로 보여 줄지(#75). 대조된 버스가 하나뿐이어도 번호를 붙인다 */
+private val ArrivalInfo.isMultiRoute: Boolean get() = routes.isNotEmpty()
 
 /** 버스별 한 줄: "272 3분 후", "710 도착 예정 없음" */
 private fun RouteArrival.text() = if (firstMinutes == null) "$label 도착 예정 없음" else "$label ${minutesText(firstMinutes)}"

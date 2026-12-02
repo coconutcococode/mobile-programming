@@ -41,15 +41,17 @@ class RemoteTransitRepository internal constructor(
     override suspend fun arrivals(segment: Segment): Result<ArrivalInfo> = runApi {
         val transit = segment.transit
         val routes = transit?.arrivalTargets.orEmpty()
+        val single = routes.singleOrNull()
         when {
-            routes.size > 1 -> arrivalsOfRoutes(routes)
-            routes.size == 1 -> arrivalOf(routes.single().label, routes.single().target)
+            // 여러 대 중 한 대만 대조된 구간도 어느 버스 값인지 보이게 버스별 줄로 만든다
+            routes.size > 1 || (single != null && single.label != segment.label) -> arrivalsOfRoutes(routes)
+            single != null -> arrivalOf(single.label, single.target)
             else -> arrivalOf(segment.label, requireNotNull(transit?.arrivalTarget) { "도착 조회 대상이 없는 구간" })
         }
     }
 
     /**
-     * 버스 여러 대가 묶인 구간(#75): 버스마다 동시에 조회해서 합친다. 일부 버스가 실패하거나 실시간 미제공이면 빼고
+     * 버스 여러 대가 묶인 구간(#75): 대조된 버스마다 동시에 조회해서 합친다. 일부 버스가 실패하거나 실시간 미제공이면 빼고
      * 나머지로 보여 주고, 모두 실패하면 실패, 모두 미제공이면 그 상태로 답한다.
      * 기준 시각은 가장 이른 것(가장 오래된 값 기준으로 보이게)
      */
