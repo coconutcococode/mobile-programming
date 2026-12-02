@@ -6,7 +6,7 @@
   "scripts": {
     "predev": "npm run db:generate",
     "prebuild": "npm run db:generate",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "npm run build && node --test test/*.test.cjs",
     "dev": "tsc-watch -p tsconfig.json --onSuccess \"node dist/main.js\"",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",

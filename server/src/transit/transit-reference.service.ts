@@ -89,20 +89,9 @@ export class TransitReferenceService {
         return { status: 'MATCH_FAILED' };
       }
 
-      const candidates = await db.subwayPattern.findMany({
-        where: {
-          lineId,
-          serviceKind: pattern.serviceKind,
-          terminalStationId: pattern.terminalStationId,
-          stops: { some: { stationId } },
-        },
-        select: { direction: true },
-      });
-      const matchingPatterns = candidates.filter((candidate) =>
-        realtimeDirection(lineId, candidate.direction, pattern.terminalStationId) === direction,
-      );
-      if (matchingPatterns.length !== 1) return { status: 'MATCH_FAILED' };
-
+      // The request already identifies an exact pattern and boarding station.
+      // Other patterns sharing this direction/terminus do not invalidate it.
+      // SeoulArrivalsClient still filters by station, direction, service and terminus.
       return {
         status: 'MATCHED',
         stationName: station.apiStationName,
@@ -172,14 +161,22 @@ export class TransitReferenceService {
         }),
         db.subwayPatternStop.findMany({
           where: { lineId: { in: subwayLines }, departures: { some: {} } },
-          select: { lineId: true, patternId: true, stopSequence: true },
+          select: {
+            lineId: true, patternId: true, stopSequence: true,
+            _count: { select: { departures: true } },
+          },
         }),
         db.publicDatasetImport.findUnique({
           where: { dataset: 'SUBWAY_TIMETABLE' },
           select: { rowCount: true },
         }),
       ], { isolationLevel: 'RepeatableRead' });
-      return { busRoutes, patterns, boardingStops: snapshot?.rowCount ? boardingStops : [] };
+      return {
+        busRoutes, patterns,
+        boardingStops: snapshot?.rowCount
+          ? boardingStops.map(({ _count, ...stop }) => ({ ...stop, departureCount: _count.departures }))
+          : [],
+      };
     });
   }
 
