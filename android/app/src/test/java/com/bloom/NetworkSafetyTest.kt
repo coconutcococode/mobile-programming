@@ -3,12 +3,17 @@ package com.bloom
 import com.bloom.core.model.AppError
 import com.bloom.core.network.AccountTag
 import com.bloom.core.network.AuthTokenProvider
+import com.bloom.core.network.BloomApi
 import com.bloom.core.network.NetworkModule
 import com.bloom.core.network.redactQuery
 import com.bloom.core.network.toAppError
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -125,5 +130,23 @@ class NetworkSafetyTest {
         receivedAuth.clear()
         call(account = null, tokens = tokens)
         assertEquals(listOf<String?>(null), receivedAuth.toList())
+    }
+
+    @Test
+    fun `즐겨찾기 API 에 넘긴 계정이 Retrofit 요청을 거쳐 그 계정 토큰 헤더로 나간다`() = runBlocking {
+        // 지금 로그인한 계정(u2)만 토큰을 받는 흉내: 이전 계정(u1) 항목 요청에는 토큰 없음
+        val tokens = AuthTokenProvider { uid, _ -> if (uid == "u2") "token-u2" else null }
+        val api = Retrofit.Builder()
+            .baseUrl("http://127.0.0.1:${server.address.port}/")
+            .client(NetworkModule.bloomOkHttpClient(tokens, timeoutMillis, debugLog = false))
+            .addConverterFactory(NetworkModule.provideJson().asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(BloomApi::class.java)
+
+        // 서버 흉내는 응답 본문이 없어 결과는 실패로 끝남. 보낸 헤더만 확인
+        runCatching { api.favorites(AccountTag("u2")) }
+        runCatching { api.favorites(AccountTag("u1")) }
+
+        assertEquals(listOf<String?>("Bearer token-u2", null), receivedAuth.toList())
     }
 }
