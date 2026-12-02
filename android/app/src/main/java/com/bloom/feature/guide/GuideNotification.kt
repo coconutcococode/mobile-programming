@@ -6,8 +6,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
-import com.bloom.MainActivity
 import com.bloom.R
 import com.bloom.core.model.GuideSession
 import com.bloom.core.model.GuideStepType
@@ -15,7 +16,9 @@ import com.bloom.core.model.TransitMode
 
 /**
  * S-05 잠금화면 진행 중 알림. 잠금 해제 없이 단계 버튼(승차·하차 완료·다음 단계·재탐색·종료)을 누를 수 있다.
- * 알림을 누르면 안내 진행 화면(S-04)으로 간다.
+ * 알림을 누르면 잠금화면 위에 안내 화면([GuideLockScreenActivity])이 뜨고, 위로 밀면 잠금을 풀고 안내 진행 화면(S-04)으로 간다.
+ * 모양은 UI 설계서 시안대로 직접 그린다(펼침: 제목, 안내, 도착 정보 칸, 단계 버튼 / 접힘: 제목 + 한 줄).
+ * 머리글(앱 이름, 도착 예정 · 단계)은 시스템이 그린다. 제목 · 본문도 같이 넣어 화면 읽기 · 기본 모양으로 보이는 곳에서 쓰인다.
  */
 object GuideNotification {
     /**
@@ -44,41 +47,102 @@ object GuideNotification {
     }
 
     fun build(context: Context, session: GuideSession?): Notification {
-        val openGuide = PendingIntent.getActivity(
+        // 알림을 누르면 잠금을 풀지 않고 잠금화면 위에 안내 화면(S-05)이 뜬다. 거기서 위로 밀면 잠금 해제 후 S-04
+        val openLockScreen = PendingIntent.getActivity(
             context,
             0,
-            Intent(context, MainActivity::class.java)
-                .setAction(MainActivity.ACTION_OPEN_GUIDE)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            Intent(context, GuideLockScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val content = session?.let(::content)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_guide)
-            .setContentTitle(session?.currentStep?.title ?: "길안내 준비 중")
+            .setContentTitle(content?.title ?: "길안내 준비 중")
             .setContentText(session?.let(::contentText).orEmpty())
-            .setSubText(session?.let { "${it.currentStepIndex + 1} / ${it.steps.size}단계 · ${it.route.arrivalTime} 도착 예정" })
-            .setContentIntent(openGuide)
+            .setSubText(content?.header)
+            .setContentIntent(openLockScreen)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
 
-        if (session != null) {
-            // 펼친 알림에서는 단계 안내와 도착 정보를 두 줄로
-            if (session.arrival != null) builder.setStyle(NotificationCompat.BigTextStyle().bigText(contentText(session, separator = "\n")))
-            stepActions(session).take(MAX_STEP_ACTIONS).forEach { (label, action) ->
-                builder.addAction(0, label, serviceIntent(context, action))
-            }
-            builder.addAction(0, "종료", serviceIntent(context, GuideService.ACTION_END))
+        if (content != null) {
+            // 단계 버튼은 펼친 알림 안에 있으므로 시스템 버튼(addAction)은 붙이지 않는다(같은 버튼이 두 줄로 보이지 않게)
+            builder.setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(smallView(context, content))
+                .setCustomBigContentView(bigView(context, content))
         }
         return builder.build()
     }
 
+    /** 알림에 그릴 값. 화면(RemoteViews)과 나눠 단위 테스트한다 */
+    internal data class Content(
+        val title: String,
+        /** 방면 · 하차 안내 또는 지금 알려야 할 상황(경로 이탈 등) */
+        val detail: String,
+        /** 도착 정보 칸 본문. 승차 전 단계가 아니면 null(칸을 숨김) */
+        val arrivalMain: String?,
+        /** 도착 정보 칸 오른쪽 "14:02 기준" */
+        val arrivalBaseTime: String?,
+        /** 접힌 알림 둘째 줄: 도착 정보(기준 시각 포함), 없으면 안내 */
+        val collapsedLine: String,
+        val header: String,
+        /** 채운 버튼(첫 단계 버튼), 테두리 버튼(둘째 단계 버튼). 없으면 null. '종료'는 항상 */
+        val primaryAction: Pair<String, String>?,
+        val secondaryAction: Pair<String, String>?,
+    )
+
+    internal fun content(session: GuideSession): Content {
+        val actions = stepActions(session).take(MAX_STEP_ACTIONS)
+        val detail = statusText(session)
+        return Content(
+            title = session.currentStep.title,
+            detail = detail,
+            arrivalMain = session.arrival?.let(::arrivalNotificationMain),
+            arrivalBaseTime = session.arrival?.let(::arrivalNotificationBaseTime),
+            collapsedLine = session.arrival?.let(::arrivalNotificationLine) ?: detail,
+            header = "도착 예정 ${session.route.arrivalTime} · ${session.currentStepIndex + 1} / ${session.steps.size}단계",
+            primaryAction = actions.getOrNull(0),
+            secondaryAction = actions.getOrNull(1),
+        )
+    }
+
+    private fun smallView(context: Context, content: Content) =
+        RemoteViews(context.packageName, R.layout.notification_guide_small).apply {
+            setTextViewText(R.id.notif_title, content.title)
+            setTextViewText(R.id.notif_line, content.collapsedLine)
+        }
+
+    private fun bigView(context: Context, content: Content) =
+        RemoteViews(context.packageName, R.layout.notification_guide_big).apply {
+            setTextViewText(R.id.notif_title, content.title)
+            setTextViewText(R.id.notif_detail, content.detail)
+            setViewVisibility(R.id.notif_detail, if (content.detail.isEmpty()) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.notif_arrival, if (content.arrivalMain == null) View.GONE else View.VISIBLE)
+            setTextViewText(R.id.notif_arrival_main, content.arrivalMain.orEmpty())
+            setTextViewText(R.id.notif_arrival_base, content.arrivalBaseTime.orEmpty())
+            setViewVisibility(R.id.notif_arrival_base, if (content.arrivalBaseTime == null) View.GONE else View.VISIBLE)
+            bindButton(context, R.id.notif_button_primary, content.primaryAction)
+            bindButton(context, R.id.notif_button_secondary, content.secondaryAction)
+            bindButton(context, R.id.notif_button_end, "종료" to GuideService.ACTION_END)
+        }
+
+    private fun RemoteViews.bindButton(context: Context, viewId: Int, action: Pair<String, String>?) {
+        if (action == null) {
+            setViewVisibility(viewId, View.GONE)
+            return
+        }
+        setViewVisibility(viewId, View.VISIBLE)
+        setTextViewText(viewId, action.first)
+        setOnClickPendingIntent(viewId, serviceIntent(context, action.second))
+    }
+
     /** 알림 본문: 단계 안내 + 실시간 도착 정보(FR-03, 승차 전 단계에서만). */
-    internal fun contentText(session: GuideSession, separator: String = " · "): String =
+    internal fun contentText(session: GuideSession): String =
         listOfNotNull(statusText(session), session.arrival?.let(::arrivalNotificationLine))
             .filter { it.isNotEmpty() }
-            .joinToString(separator)
+            .joinToString(" · ")
 
     /** 지금 상황에서 가장 먼저 알려야 할 한 줄 (S-05). */
     internal fun statusText(session: GuideSession): String {

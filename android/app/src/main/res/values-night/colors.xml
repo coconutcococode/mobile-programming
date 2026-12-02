@@ -1,3 +1,9 @@
 <resources>
     <color name="bloom_window_background">#121A24</color>
+    <!-- 잠금화면 알림(S-05) 다크: 앱 다크 색과 같은 값 -->
+    <color name="notif_text_primary">#E6EDF5</color>
+    <color name="notif_text_secondary">#A9B6C4</color>
+    <color name="notif_arrival_background">#22344A</color>
+    <color name="notif_button_primary">#9CC3EC</color>
+    <color name="notif_button_on_primary">#121A24</color>
 </resources>

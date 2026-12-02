@@ -3,4 +3,9 @@
     <style name="Theme.Bloom" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bloom_window_background</item>
     </style>
+
+    <!-- S-05 잠금화면 안내: 화면이 그려지기 전에도 시안의 어두운 남색 배경 -->
+    <style name="Theme.Bloom.LockScreen" parent="Theme.Bloom">
+        <item name="android:windowBackground">@color/lock_screen_background</item>
+    </style>
 </resources>

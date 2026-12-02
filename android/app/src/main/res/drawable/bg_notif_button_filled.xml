@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 잠금화면 알림의 주 버튼(승차 · 하차 완료 등 첫 단계 버튼) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/notif_button_primary" />
+    <corners android:radius="10dp" />
+</shape>

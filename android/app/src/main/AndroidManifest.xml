@@ -34,6 +34,15 @@
             </intent-filter>
         </activity>
 
+        <!-- S-05 잠금화면 안내: 알림을 누르면 잠금을 풀지 않고 잠금화면 위에 뜬다. 앱 작업과 따로 두어 최근 앱에 남지 않게 -->
+        <activity
+            android:name=".feature.guide.GuideLockScreenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.bloom.lockscreen"
+            android:theme="@style/Theme.Bloom.LockScreen" />
+
         <service
             android:name=".feature.guide.GuideService"
             android:exported="false"
