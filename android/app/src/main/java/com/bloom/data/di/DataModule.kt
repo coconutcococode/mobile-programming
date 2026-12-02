@@ -9,6 +9,9 @@ import com.bloom.data.fake.FakeRouteRepository
 import com.bloom.data.fake.FakeTransitRepository
 import com.bloom.data.local.RoomFavoriteRepository
 import com.bloom.data.local.RoomRecentDestinationRepository
+import com.bloom.core.network.BloomApi
+import com.bloom.data.remote.BloomSession
+import com.bloom.data.remote.FavoriteSync
 import com.bloom.data.remote.FirebaseAuthRepository
 import com.bloom.data.remote.RemotePlaceRepository
 import com.bloom.data.remote.RemoteRouteRepository
@@ -87,8 +90,14 @@ abstract class DataModule {
             fake: Provider<FakeTransitRepository>,
         ): TransitRepository = if (BuildConfig.USE_SERVER_API) remote.get() else fake.get()
 
+        /** 회원 API 에 붙일 Bloom 액세스 토큰(A01 로 교환) */
         @Provides
-        fun provideAuthTokenProvider(authRepository: AuthRepository): AuthTokenProvider =
-            AuthTokenProvider { forceRefresh -> authRepository.idToken(forceRefresh) }
+        fun provideAuthTokenProvider(session: BloomSession): AuthTokenProvider = session
+
+        /** 즐겨찾기 서버 저장(F01, F02). 서버를 쓰지 않으면(null) 기기에만 저장 */
+        @Provides
+        @Singleton
+        fun provideFavoriteSync(api: Provider<BloomApi>): FavoriteSync =
+            FavoriteSync(if (BuildConfig.USE_SERVER_API) api.get() else null)
     }
 }

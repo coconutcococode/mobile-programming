@@ -37,6 +37,8 @@ data class FavoriteEntity(
     val centerLatitude: Double?,
     val centerLongitude: Double?,
     val updatedAtMillis: Long,
+    /** 서버(F01)에 저장된 즐겨찾기 ID. null 이면 아직 서버에 보내지 못한 항목(동기화 대기) */
+    val serverId: String? = null,
 )
 
 /** 오프라인에서 생긴 변경(추가·별칭 수정·삭제)을 서버로 보내기 전까지 쌓아 두는 계정별 대기열. */
@@ -66,6 +68,10 @@ interface FavoriteDao {
 
     @Query("SELECT COUNT(*) FROM favorites WHERE accountUid = :accountUid")
     suspend fun count(accountUid: String): Int
+
+    /** 아직 서버에 보내지 못한 항목 */
+    @Query("SELECT * FROM favorites WHERE accountUid = :accountUid AND serverId IS NULL")
+    suspend fun unsent(accountUid: String): List<FavoriteEntity>
 
     /** 지운 줄 수. 다른 계정 항목이면 0 */
     @Query("DELETE FROM favorites WHERE accountUid = :accountUid AND id = :id")
@@ -129,7 +135,7 @@ interface RecentDestinationDao {
 
 @Database(
     entities = [FavoriteEntity::class, PendingFavoriteChangeEntity::class, RecentDestinationEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class BloomDatabase : RoomDatabase() {
@@ -172,6 +178,13 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/** 버전 3 → 4: 즐겨찾기 서버 동기화용 서버 ID 칸 추가(기존 항목은 null = 동기화 대기) */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `favorites` ADD COLUMN `serverId` TEXT")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -179,7 +192,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): BloomDatabase =
         Room.databaseBuilder(context, BloomDatabase::class.java, "bloom.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
     @Provides

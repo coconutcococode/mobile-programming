@@ -66,6 +66,12 @@ interface FavoriteRepository {
 
     /** 장소 정보 변경(S-07-4)에서 다시 고른 장소로 바꿈. 별칭은 그대로, 재검색 조건은 다시 고른 화면의 조건 */
     suspend fun replacePlace(favoriteId: String, place: Place, condition: PlaceSearchCondition): Result<Unit>
+
+    /** 아직 서버에 보내지 못한 즐겨찾기(동기화 대기)를 서버에 보냄. 서버를 쓰지 않으면 할 일 없음 */
+    suspend fun sync(): Result<Unit>
+
+    /** 로그인 직후: 이 기기에 즐겨찾기가 없으면 서버 목록으로 복원(새 기기, 재설치, FR-08) 후 [sync] */
+    suspend fun syncAfterSignIn(): Result<Unit>
 }
 
 interface AuthRepository {

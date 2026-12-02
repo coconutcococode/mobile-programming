@@ -8,6 +8,8 @@ import com.bloom.core.model.LatLng
 import com.bloom.core.model.Place
 import com.bloom.core.model.PlaceCategory
 import com.bloom.core.model.PlaceSearchCondition
+import com.bloom.core.model.SyncState
+import com.bloom.data.remote.FavoriteSync
 import com.bloom.data.repository.AuthRepository
 import com.bloom.data.repository.FavoriteRepository
 import kotlinx.coroutines.CancellationException
@@ -16,6 +18,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -28,18 +32,22 @@ import javax.inject.Singleton
 class RoomFavoriteRepository @Inject constructor(
     private val authRepository: AuthRepository,
     private val dao: FavoriteDao,
+    private val server: FavoriteSync,
 ) : FavoriteRepository {
+
+    /** Mutex: 화면 여러 곳에서 동시에 동기화해도 같은 항목을 두 번 보내지 않게 */
+    private val syncMutex = Mutex()
 
     /** flatMapLatest: 로그인 계정이 바뀌면 이전 계정 목록 구독을 끊고 새 계정 목록으로 바꿈. 비로그인이면 빈 목록 */
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeFavorites(): Flow<List<Favorite>> = authRepository.currentUser.flatMapLatest { user ->
-        if (user == null) flowOf(emptyList()) else dao.observe(user.uid).map { list -> list.map { it.toFavorite() } }
+        if (user == null) flowOf(emptyList()) else dao.observe(user.uid).map { list -> list.map { it.toFavorite(pendingOf(it)) } }
     }
 
     override suspend fun add(place: Place, alias: String, condition: PlaceSearchCondition): Result<Favorite> = call {
         val uid = signedInUid()
         // 같은 장소를 다시 저장하면 새로 만들지 않고 기존 항목(서버 즐겨찾기 저장과 같은 규칙)
-        dao.find(uid, place.id)?.let { return@call it.toFavorite() }
+        dao.find(uid, place.id)?.let { return@call it.toFavorite(pendingOf(it)) }
         check(dao.count(uid) < FavoriteLimits.MAX_COUNT) { "즐겨찾기는 ${FavoriteLimits.MAX_COUNT}개까지 저장할 수 있어요" }
         val stored = condition.forStorage()
         val entity = FavoriteEntity(
@@ -54,8 +62,67 @@ class RoomFavoriteRepository @Inject constructor(
             updatedAtMillis = System.currentTimeMillis(),
         )
         dao.upsert(entity)
-        entity.toFavorite()
+        // 먼저 기기에 저장한 뒤 서버에 보냄. 실패(오프라인 등)하면 동기화 대기로 남고 다음 동기화 때 보냄
+        val sent = pushOrNull(entity) ?: entity
+        sent.toFavorite(pendingOf(sent))
     }
+
+    override suspend fun sync(): Result<Unit> = call {
+        if (!server.enabled) return@call
+        val uid = authRepository.currentUser.value?.uid ?: return@call
+        syncMutex.withLock {
+            dao.unsent(uid).filter { canSave(it) }.forEach { entity ->
+                val saved = server.save(entity.placeId, entity.alias, entity.searchKeyword, entity.category, entity.centerLatitude, entity.centerLongitude)
+                dao.upsert(entity.copy(serverId = saved.id))
+            }
+        }
+    }
+
+    override suspend fun syncAfterSignIn(): Result<Unit> = call {
+        if (!server.enabled) return@call
+        val uid = authRepository.currentUser.value?.uid ?: return@call
+        // shortcut: 서버에 별칭 수정 · 삭제 API 가 없어 기기 목록이 빌 때만 복원(지운 항목이 되살아나지 않게), API 가 생기면 서버 목록과 맞추기
+        syncMutex.withLock {
+            if (dao.count(uid) == 0) {
+                server.list().forEach { dto ->
+                    dao.upsert(
+                        FavoriteEntity(
+                            id = UUID.randomUUID().toString(),
+                            accountUid = uid,
+                            placeId = dto.placeId,
+                            alias = dto.alias,
+                            searchKeyword = dto.searchKeyword.orEmpty(),
+                            category = dto.category,
+                            centerLatitude = dto.center?.latitude,
+                            centerLongitude = dto.center?.longitude,
+                            updatedAtMillis = System.currentTimeMillis(),
+                            serverId = dto.id,
+                        ),
+                    )
+                }
+            }
+        }
+        sync().getOrThrow()
+    }
+
+    /** 서버에 보내고 서버 ID 를 붙여 저장. 서버를 안 쓰거나 실패하면 null(동기화 대기로 남음) */
+    private suspend fun pushOrNull(entity: FavoriteEntity): FavoriteEntity? {
+        if (!server.enabled || !canSave(entity)) return null
+        return try {
+            val saved = server.save(entity.placeId, entity.alias, entity.searchKeyword, entity.category, entity.centerLatitude, entity.centerLongitude)
+            entity.copy(serverId = saved.id).also { dao.upsert(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun canSave(entity: FavoriteEntity) =
+        server.canSave(entity.searchKeyword, entity.category, entity.centerLatitude, entity.centerLongitude)
+
+    /** 서버를 쓰는 설정에서 서버에 보낼 수 있는데 아직 못 보낸 항목만 동기화 대기 */
+    private fun pendingOf(entity: FavoriteEntity) = server.enabled && entity.serverId == null && canSave(entity)
 
     override suspend fun rename(favoriteId: String, alias: String): Result<Unit> = update(favoriteId) { it.copy(alias = alias) }
 
@@ -95,7 +162,7 @@ class RoomFavoriteRepository @Inject constructor(
 }
 
 /** 주소는 저장하지 않아(카카오 응답 저장 금지) 빈 값. 목록 화면은 별칭과 검색어만 표시 */
-internal fun FavoriteEntity.toFavorite(): Favorite {
+internal fun FavoriteEntity.toFavorite(pending: Boolean = false): Favorite {
     val latitude = centerLatitude
     val longitude = centerLongitude
     return Favorite(
@@ -106,5 +173,6 @@ internal fun FavoriteEntity.toFavorite(): Favorite {
         address = "",
         category = PlaceCategory.entries.find { it.name == category },
         center = if (latitude != null && longitude != null) LatLng(latitude, longitude) else null,
+        syncState = if (pending) SyncState.PENDING else SyncState.SYNCED,
     )
 }

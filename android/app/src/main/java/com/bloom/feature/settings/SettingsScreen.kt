@@ -52,6 +52,7 @@ import com.bloom.core.designsystem.theme.BloomTheme
 import com.bloom.core.model.SignInError
 import com.bloom.core.model.UserAccount
 import com.bloom.data.repository.AuthRepository
+import com.bloom.data.repository.FavoriteRepository
 import com.bloom.feature.guide.GuideSystemSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +67,7 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
     private val authRepository: AuthRepository,
+    private val favoriteRepository: FavoriteRepository,
 ) : ViewModel() {
     val settings: StateFlow<AppSettings> = settingsDataStore.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
@@ -94,7 +96,10 @@ class SettingsViewModel @Inject constructor(
             _signingIn.value = true
             _message.value = null
             // 취소(null)일 때는 덮어쓰지 않음: 로그인 창이 열린 사이에 뜬 설정 저장 실패 안내를 지우지 않게
-            authRepository.signInWithGoogle(activityContext).onFailure { error -> signInMessage(error)?.let { _message.value = it } }
+            authRepository.signInWithGoogle(activityContext)
+                // 로그인 직후 서버 즐겨찾기 복원 · 대기 항목 전송. 실패해도 로그인은 끝난 것이라 안내하지 않음(즐겨찾기 화면에서 다시 시도)
+                .onSuccess { favoriteRepository.syncAfterSignIn() }
+                .onFailure { error -> signInMessage(error)?.let { _message.value = it } }
             _signingIn.value = false
         }
     }

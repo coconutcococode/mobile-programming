@@ -80,6 +80,8 @@ class FavoriteChangedPlaceTest {
         override suspend fun add(place: Place, alias: String, condition: PlaceSearchCondition): Result<Favorite> = error("사용 안 함")
         override suspend fun rename(favoriteId: String, alias: String) = Result.success(Unit)
         override suspend fun delete(favoriteId: String) = Result.success(Unit)
+        override suspend fun sync() = Result.success(Unit)
+        override suspend fun syncAfterSignIn() = Result.success(Unit)
         override suspend fun replacePlace(favoriteId: String, place: Place, condition: PlaceSearchCondition): Result<Unit> {
             replaced += favoriteId to place.id
             return if (fail) Result.failure(IOException("offline")) else Result.success(Unit)

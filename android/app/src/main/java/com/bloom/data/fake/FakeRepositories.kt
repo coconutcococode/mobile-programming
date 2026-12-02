@@ -282,6 +282,10 @@ class FakeFavoriteRepository @Inject constructor(
         return Result.success(Unit)
     }
 
+    override suspend fun sync(): Result<Unit> = Result.success(Unit)
+
+    override suspend fun syncAfterSignIn(): Result<Unit> = Result.success(Unit)
+
     override suspend fun replacePlace(favoriteId: String, place: Place, condition: PlaceSearchCondition): Result<Unit> {
         val stored = condition.forStorage()
         favorites.update { list ->
