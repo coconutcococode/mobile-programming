@@ -281,4 +281,18 @@ class LoginFavoriteSyncTest {
         assertEquals(listOf("u1"), server.savedAccounts)
         assertNull(BloomSession(auth, Provider { server }) { 0L }.token("u1", forceRefresh = false))
     }
+
+    @Test
+    fun `저장 즉시 보내는 중에 계정이 바뀌어도 항목 주인 계정으로만 보내고 서버 ID 를 기록하지 않는다`() = runTest {
+        val auth = Auth()
+        val dao = MemoryDao()
+        val server = Server().apply { duringSave = { auth.currentUser.value = UserAccount("u2", "b@example.com", null) } }
+        val repo = RoomFavoriteRepository(auth, dao, FavoriteSync(server))
+
+        repo.add(cafe, "카페", nearby)
+
+        assertEquals(listOf("u1"), server.savedAccounts)
+        // 응답을 받은 때 로그인 계정이 달라 동기화 대기로 남음(u1 로 다시 로그인하면 다시 보냄)
+        assertNull(dao.rows.value.single().serverId)
+    }
 }
