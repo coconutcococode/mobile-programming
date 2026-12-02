@@ -54,13 +54,24 @@ data class RouteSegmentDto(
     val transit: TransitDetailDto? = null,
 )
 
-/** 버스·지하철 구간의 대조 결과. matchStatus 는 MATCHED, MATCH_FAILED, UNSUPPORTED_AREA */
+/**
+ * 버스·지하철 구간의 대조 결과. matchStatus 는 MATCHED, MATCH_FAILED, UNSUPPORTED_AREA.
+ * arrivalTargets: 버스 여러 대가 묶인 구간("272 · 171 · 710")의 버스별 조회 대상(#75, 서버에 요청한 형식)
+ */
 @Serializable
 data class TransitDetailDto(
     val matchStatus: String,
     val arrivalTarget: ArrivalTargetDto? = null,
+    val arrivalTargets: List<RouteArrivalTargetDto> = emptyList(),
     val timetableTarget: TimetableTargetDto? = null,
     val stops: List<RouteStopDto>? = null,
+)
+
+/** 묶인 버스 하나. label 은 버스 번호("272") */
+@Serializable
+data class RouteArrivalTargetDto(
+    val label: String,
+    val arrivalTarget: ArrivalTargetDto,
 )
 
 @Serializable
