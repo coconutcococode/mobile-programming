@@ -185,20 +185,21 @@ class RemotePlaceRepositoryTest {
     }
 
     @Test
-    fun `다시 찾은 장소는 바로 다음 조회에만 재사용하고 그 뒤에는 서버에 다시 확인한다`() = runTest {
+    fun `검색 결과에 없는 장소는 다시 찾을 때마다 서버에 확인한다`() = runTest {
         val api = RecordingApi(json, seoulStation)
         api.detailBody = """
-            {"success":true,"data":{"place":{"source":"KAKAO","placeId":"8121","name":"서울역",
-             "location":{"latitude":37.5547,"longitude":126.9707}}},"meta":{"requestId":"d1","timestamp":"t"}}
+            {"success":true,"data":{"place":{"source":"KAKAO","placeId":"7777","name":"학교",
+             "location":{"latitude":37.55,"longitude":126.92}}},"meta":{"requestId":"d1","timestamp":"t"}}
         """.trimIndent()
         val repo = RemotePlaceRepository(api, FakePlaceRepository())
-        val condition = PlaceSearchCondition(query = "서울역")
+        val condition = PlaceSearchCondition(query = "학교")
 
-        repo.findPlace("8121", condition)
-        repo.findPlace("8121", condition)
-        assertEquals(1, api.detailRequests.size)
-
-        repo.findPlace("8121", condition)
+        repo.findPlace("7777", condition)
+        repo.findPlace("7777", condition)
         assertEquals(2, api.detailRequests.size)
+
+        // 서버에서 장소가 사라지면 바로 장소 없음
+        api.detailBody = null
+        assertEquals(AppError.NotFound, repo.findPlace("7777", condition).exceptionOrNull()?.toAppError())
     }
 }
