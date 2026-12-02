@@ -1,8 +1,8 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ApiHttpException } from '../common/http/api-exception.filter';
 import { TransitReferenceService } from '../transit/transit-reference.service';
 import type { BusArrivalTarget, SubwayArrivalTarget } from '../transit/transit.dto';
-import type { ProviderCandidate, ProviderSegment, ProviderVehicle } from './kakao-route-mapper';
+import type { ProviderCandidate, ProviderVehicle } from './kakao-route-mapper';
 import type { RouteSegment, RouteStop, TransitDetail } from './route.dto';
 import { distanceBetween } from './route-request';
 
@@ -70,7 +70,10 @@ function matchBus(segment: RouteSegment, names: string[], vehicles: ProviderVehi
   return { matchStatus: 'MATCHED', arrivalTarget, timetableTarget: null, stops } satisfies TransitDetail;
 }
 
-function matchSubway(lineId: string, names: string[], vehicles: ProviderVehicle[], references: References) {
+function matchSubway(
+  lineId: string, names: string[], vehicles: ProviderVehicle[], references: References,
+  timetableStops: ReadonlyMap<string, number>,
+) {
   const vehicleTypes = new Set(vehicles.map(({ type }) => type));
   const service = vehicleTypes.size === 1 ? [...vehicleTypes][0] : undefined;
   const serviceKind = service === '일반' ? 'LOCAL' : service === '급행' ? 'EXPRESS' : undefined;
@@ -79,7 +82,29 @@ function matchSubway(lineId: string, names: string[], vehicles: ProviderVehicle[
     pattern.lineId === lineId && (!serviceKind || pattern.serviceKind === serviceKind),
   ).flatMap((pattern) => subsequences(pattern.stops, stationNames, ({ station }) => subwayName(station.name))
     .map((stops) => ({ pattern, stops })));
-  return matches.length === 1 ? matches[0] : undefined;
+  // Different trains (and repeated laps) may serve the same complete journey.
+  // Only collapse candidates that agree on public station IDs, their order,
+  // direction and service kind. Names alone must not resolve genuine ambiguity.
+  const journeys = new Set(matches.map(({ pattern, stops }) => JSON.stringify([
+    pattern.direction, pattern.serviceKind, stops.map(({ stationId }) => stationId),
+  ])));
+  if (journeys.size !== 1) {
+    return {
+      match: undefined, candidateCount: matches.length,
+      reason: matches.length ? 'AMBIGUOUS_JOURNEY' : 'NO_MATCHING_PATTERN',
+    };
+  }
+
+  // The existing Android contract carries one pattern ID. Choose a verified
+  // representative with the most departures, then use a stable order. Choosing
+  // by ID alone can select a once-a-day train and leave timetable fallback empty.
+  // Keep its terminus filter in T01; never broaden to all trains on the line.
+  const departureCount = ({ pattern, stops }: (typeof matches)[number]) =>
+    timetableStops.get(boardKey(lineId, pattern.patternId, stops[0].stopSequence)) ?? 0;
+  matches.sort((left, right) => departureCount(right) - departureCount(left) ||
+    (left.pattern.patternId < right.pattern.patternId ? -1 : left.pattern.patternId > right.pattern.patternId ? 1 : 0) ||
+    left.stops[0].stopSequence - right.stops[0].stopSequence);
+  return { match: matches[0], candidateCount: matches.length, reason: null };
 }
 
 function boardKey(lineId: string, patternId: string, stopSequence: number) {
@@ -88,7 +113,15 @@ function boardKey(lineId: string, patternId: string, stopSequence: number) {
 
 @Injectable()
 export class RouteMatcherService {
+  private readonly logger = new Logger(RouteMatcherService.name);
+
   constructor(private readonly transit: TransitReferenceService) {}
+
+  private subwayFailure(segment: RouteSegment, reason: string, candidateCount = 0) {
+    // Do not log provider names, route geometry or user coordinates.
+    this.logger.warn({ event: 'SUBWAY_MATCH_FAILED', reason, candidateCount });
+    return { ...segment, transit: failed() };
+  }
 
   async match(candidates: ProviderCandidate[]): Promise<RouteSegment[][]> {
     const busNumbers = new Set<string>();
@@ -108,15 +141,17 @@ export class RouteMatcherService {
     }
 
     let references: References = { busRoutes: [], patterns: [], boardingStops: [] };
+    let referenceUnavailable = false;
     if (busNumbers.size || subwayLines.size) {
       try {
         references = await this.transit.routeReferences([...busNumbers], [...subwayLines]);
       } catch (error) {
         if (!(error instanceof ApiHttpException) || error.getStatus() !== HttpStatus.SERVICE_UNAVAILABLE) throw error;
+        referenceUnavailable = true;
       }
     }
-    const timetableStops = new Set(references.boardingStops.map(({ lineId, patternId, stopSequence }) =>
-      boardKey(lineId, patternId, stopSequence),
+    const timetableStops = new Map(references.boardingStops.map(({ lineId, patternId, stopSequence, departureCount }) =>
+      [boardKey(lineId, patternId, stopSequence), departureCount] as const,
     ));
     const realtime = new Map<string, ReturnType<TransitReferenceService['subway']>>();
 
@@ -126,11 +161,13 @@ export class RouteMatcherService {
       if (segment.mode === 'BUS') return { ...segment, transit: matchBus(segment, stopNames, vehicles, references) };
 
       const lineId = subwayLine(vehicles);
-      if (!vehicles.length) return { ...segment, transit: failed() };
+      if (!vehicles.length) return this.subwayFailure(segment, 'MISSING_VEHICLES');
       if (!lineId) return { ...segment, transit: failed('UNSUPPORTED_AREA') };
-      if (stopNames.length < 2) return { ...segment, transit: failed() };
-      const match = matchSubway(lineId, stopNames, vehicles, references);
-      if (!match) return { ...segment, transit: failed() };
+      if (stopNames.length < 2) return this.subwayFailure(segment, 'MISSING_STOPS');
+      if (referenceUnavailable) return this.subwayFailure(segment, 'REFERENCE_UNAVAILABLE');
+      const result = matchSubway(lineId, stopNames, vehicles, references, timetableStops);
+      if (!result.match) return this.subwayFailure(segment, result.reason!, result.candidateCount);
+      const match = result.match;
 
       const { pattern, stops } = match;
       const [{ stationId, stopSequence, station }] = stops;
