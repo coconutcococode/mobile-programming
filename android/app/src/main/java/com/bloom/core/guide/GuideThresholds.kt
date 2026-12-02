@@ -9,9 +9,6 @@ object GuideThresholds {
     /** 도보 이동 → 승차 대기: 승차 지점(역) 50m 이내 */
     const val BOARDING_APPROACH_METERS = 50.0
 
-    /** 버스 승차 대기 → 차량 이동: 승차 지점에서 100m 이상 멀어짐 */
-    const val BUS_DEPARTED_METERS = 100.0
-
     /** 버스 차량 이동 → 하차 대기: 하차 지점 400m 이내 */
     const val BUS_ALIGHT_SOON_METERS = 400.0
 
