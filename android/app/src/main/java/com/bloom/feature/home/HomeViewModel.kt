@@ -127,23 +127,42 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { recentDestinationRepository.save(recent.placeId, recent.query) }
     }
 
+    /**
+     * 최근 목적지로 연 장소 상세(S-09). null 이면 지도 핀으로 열었거나 닫힘.
+     * 시트의 [길찾기]는 최근 목적지 흐름(목록 맨 위로 → 위치 권한 → S-02), [☆ 저장]은 그 검색어를 처음 이름 · 재검색 조건으로 쓴다
+     */
+    private val _sheetRecent = MutableStateFlow<RecentDestination?>(null)
+    val sheetRecent: StateFlow<RecentDestination?> = _sheetRecent.asStateFlow()
+
     /** 지도 핀 탭 → S-09 시트. 이전 조회가 남아 있으면 취소해서 늦게 온 결과가 시트를 덮지 않게 한다. */
     fun onMapPlaceClick(placeId: String) {
+        _sheetRecent.value = null
         _selectedPlaceId.value = placeId
-        loadPlace(placeId)
+        loadPlace(placeId, PlaceSearchCondition.None)
+    }
+
+    /** 최근 목적지 탭 → S-09 시트. 최근 목적지는 장소 ID 와 검색어만 있으므로 그 검색어로 장소를 다시 찾는다(#14) */
+    fun onRecentClick(recent: RecentDestination) {
+        _sheetRecent.value = recent
+        _selectedPlaceId.value = null
+        loadPlace(recent.placeId, recent.condition)
     }
 
     /** S-09-4 [다시 시도] */
     fun retryPlace() {
-        _selectedPlaceId.value?.let(::loadPlace)
+        val recent = _sheetRecent.value
+        if (recent != null) {
+            loadPlace(recent.placeId, recent.condition)
+        } else {
+            _selectedPlaceId.value?.let { loadPlace(it, PlaceSearchCondition.None) }
+        }
     }
 
-    // 실제 조회 방식(재검색 조건으로 다시 찾기)은 #14 에서 교체, 시트 상태 처리는 그대로 사용
-    private fun loadPlace(placeId: String) {
+    private fun loadPlace(placeId: String, condition: PlaceSearchCondition) {
         placeLookupJob?.cancel()
         placeLookupJob = viewModelScope.launch {
             _selectedPlace.value = UiState.Loading
-            _selectedPlace.value = placeRepository.findPlace(placeId, PlaceSearchCondition.None).fold(
+            _selectedPlace.value = placeRepository.findPlace(placeId, condition).fold(
                 onSuccess = { UiState.Success(it) },
                 onFailure = { UiState.Error(it.toAppError()) },
             )
@@ -155,6 +174,7 @@ class HomeViewModel @Inject constructor(
         placeLookupJob = null
         _selectedPlace.value = null
         _selectedPlaceId.value = null
+        _sheetRecent.value = null
     }
 
     /** 즐겨찾기 저장 결과 안내(성공·실패). null 이면 배너 없음 */
@@ -165,11 +185,17 @@ class HomeViewModel @Inject constructor(
      * ☆를 누른 장소. 값이 있으면 이름 입력 창을 띄운다.
      * 화면 회전 때 화면(Composable)의 remember 값은 사라지지만 ViewModel 은 남으므로 여기에 둔다.
      */
-    private val _savingPlace = MutableStateFlow<Place?>(null)
-    val savingPlace: StateFlow<Place?> = _savingPlace.asStateFlow()
+    private val _savingPlace = MutableStateFlow<SavingPlace?>(null)
+    val savingPlace: StateFlow<SavingPlace?> = _savingPlace.asStateFlow()
 
+    /** 시트에서 [☆ 저장]. 최근 목적지로 연 시트면 그 검색어를 처음 이름 · 재검색 조건으로 쓴다(시트를 닫기 전에 부른다) */
     fun startSaving(place: Place) {
-        _savingPlace.value = place
+        val recent = _sheetRecent.value?.takeIf { it.placeId == place.id }
+        _savingPlace.value = SavingPlace(
+            place = place,
+            condition = recent?.condition ?: PlaceSearchCondition.None,
+            initialAlias = recent?.query.orEmpty(),
+        )
     }
 
     fun cancelSaving() {
@@ -178,12 +204,12 @@ class HomeViewModel @Inject constructor(
 
     /**
      * [alias] 는 사용자가 저장 창에 직접 입력한 이름. 카카오 장소 이름은 저장하지 않는다(NFR-11).
-     * 홈 장소 시트는 지도 예시 핀에서만 열려 재검색 조건이 없음(PlaceSearchCondition.None)
+     * 재검색 조건: 지도 예시 핀으로 연 시트는 없음(PlaceSearchCondition.None), 최근 목적지로 연 시트는 그 검색어
      */
-    fun save(place: Place, alias: String) {
+    fun save(saving: SavingPlace, alias: String) {
         _savingPlace.value = null
         viewModelScope.launch {
-            _saveMessage.value = favoriteRepository.add(place, alias = alias, condition = PlaceSearchCondition.None)
+            _saveMessage.value = favoriteRepository.add(saving.place, alias = alias, condition = saving.condition)
                 .fold(onSuccess = { "즐겨찾기에 저장했어요" }, onFailure = { "저장하지 못했어요. 다시 시도해 주세요" })
         }
     }
@@ -211,7 +237,7 @@ class HomeViewModel @Inject constructor(
     fun saveRecent(recent: RecentDestination, alias: String) {
         _savingRecent.value = null
         viewModelScope.launch {
-            val condition = PlaceSearchCondition(query = recent.query)
+            val condition = recent.condition
             _saveMessage.value = placeRepository.findPlace(recent.placeId, condition)
                 .fold(
                     onSuccess = { place -> favoriteRepository.add(place, alias = alias, condition = condition) },
@@ -225,3 +251,13 @@ class HomeViewModel @Inject constructor(
         _saveMessage.value = null
     }
 }
+
+/** 즐겨찾기 이름 입력 창을 띄울 장소와 저장할 재검색 조건, 입력 칸의 처음 이름 */
+data class SavingPlace(
+    val place: Place,
+    val condition: PlaceSearchCondition,
+    val initialAlias: String,
+)
+
+/** 최근 목적지의 재검색 조건: 사용자가 친 검색어 */
+private val RecentDestination.condition: PlaceSearchCondition get() = PlaceSearchCondition(query = query)
