@@ -38,6 +38,10 @@ class RoomFavoriteRepository @Inject constructor(
     /** Mutex: 화면 여러 곳에서 동시에 동기화해도 같은 항목을 두 번 보내지 않게 */
     private val syncMutex = Mutex()
 
+    /** 로그인 직후 서버 목록 복원을 아직 못 끝낸 계정(메모리만). 앱을 다시 켜면 다음 로그인 때 다시 시도 */
+    @Volatile
+    private var restorePendingUid: String? = null
+
     /** flatMapLatest: 로그인 계정이 바뀌면 이전 계정 목록 구독을 끊고 새 계정 목록으로 바꿈. 비로그인이면 빈 목록 */
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeFavorites(): Flow<List<Favorite>> = authRepository.currentUser.flatMapLatest { user ->
@@ -69,54 +73,84 @@ class RoomFavoriteRepository @Inject constructor(
 
     override suspend fun sync(): Result<Unit> = call {
         if (!server.enabled) return@call
-        val uid = authRepository.currentUser.value?.uid ?: return@call
-        syncMutex.withLock {
-            dao.unsent(uid).filter { canSave(it) }.forEach { entity ->
-                val saved = server.save(entity.placeId, entity.alias, entity.searchKeyword, entity.category, entity.centerLatitude, entity.centerLongitude)
-                dao.upsert(entity.copy(serverId = saved.id))
-            }
-        }
+        val uid = currentUid() ?: return@call
+        if (restorePendingUid == uid) restore(uid)
+        syncMutex.withLock { upload(uid) }
     }
 
     override suspend fun syncAfterSignIn(): Result<Unit> = call {
         if (!server.enabled) return@call
-        val uid = authRepository.currentUser.value?.uid ?: return@call
-        // shortcut: 서버에 별칭 수정 · 삭제 API 가 없어 기기 목록이 빌 때만 복원(지운 항목이 되살아나지 않게), API 가 생기면 서버 목록과 맞추기
-        syncMutex.withLock {
-            if (dao.count(uid) == 0) {
-                server.list().forEach { dto ->
-                    dao.upsert(
-                        FavoriteEntity(
-                            id = UUID.randomUUID().toString(),
-                            accountUid = uid,
-                            placeId = dto.placeId,
-                            alias = dto.alias,
-                            searchKeyword = dto.searchKeyword.orEmpty(),
-                            category = dto.category,
-                            centerLatitude = dto.center?.latitude,
-                            centerLongitude = dto.center?.longitude,
-                            updatedAtMillis = System.currentTimeMillis(),
-                            serverId = dto.id,
-                        ),
-                    )
-                }
-            }
-        }
-        sync().getOrThrow()
+        val uid = currentUid() ?: return@call
+        // 복원이 끝날 때까지 표시해 두고, 실패(오프라인 등)하면 다음 동기화(다시 연결, 화면 열기) 때 다시 시도
+        restorePendingUid = uid
+        restore(uid)
+        syncMutex.withLock { upload(uid) }
     }
 
-    /** 서버에 보내고 서버 ID 를 붙여 저장. 서버를 안 쓰거나 실패하면 null(동기화 대기로 남음) */
+    /**
+     * 서버 목록을 먼저 받은 뒤 기기 목록이 비어 있을 때만 한 번에 채움.
+     * shortcut: 서버에 별칭 수정 · 삭제 API 가 없어 로그인 직후 빈 기기만 복원(지운 항목이 되살아나지 않게), API 가 생기면 서버 목록과 맞추기
+     */
+    private suspend fun restore(uid: String) = syncMutex.withLock {
+        val items = server.list()
+        if (currentUid() != uid) return@withLock
+        dao.restoreIfEmpty(
+            uid,
+            items.map { dto ->
+                FavoriteEntity(
+                    id = UUID.randomUUID().toString(),
+                    accountUid = uid,
+                    placeId = dto.placeId,
+                    alias = dto.alias,
+                    searchKeyword = dto.searchKeyword.orEmpty(),
+                    category = dto.category,
+                    centerLatitude = dto.center?.latitude,
+                    centerLongitude = dto.center?.longitude,
+                    updatedAtMillis = System.currentTimeMillis(),
+                    serverId = dto.id,
+                )
+            },
+        )
+        restorePendingUid = null
+    }
+
+    /** 동기화 대기 항목을 하나씩 보냄. 한 항목이 실패해도 나머지는 계속 보내고, 실패한 항목은 대기로 남김 */
+    private suspend fun upload(uid: String) {
+        var firstFailure: Exception? = null
+        for (entity in dao.unsent(uid).filter { canSave(it) }) {
+            // 보내는 중에 계정이 바뀌면 멈춤: 이전 계정 항목을 새 계정 토큰으로 보내지 않게
+            if (currentUid() != uid) return
+            try {
+                send(uid, entity)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                firstFailure = firstFailure ?: e
+            }
+        }
+        firstFailure?.let { throw it }
+    }
+
+    /** 서버에 보내고, 같은 계정이 로그인 중이며 그 항목이 그대로일 때만 서버 ID 를 기록(기록했으면 true) */
+    private suspend fun send(uid: String, entity: FavoriteEntity): Boolean {
+        val saved = server.save(entity.placeId, entity.alias, entity.searchKeyword, entity.category, entity.centerLatitude, entity.centerLongitude)
+        if (currentUid() != uid) return false
+        return dao.markSent(uid, entity.id, entity.placeId, saved.id) > 0
+    }
+
+    /** 새로 저장한 항목을 바로 보냄. 서버를 안 쓰거나 실패하면 null(동기화 대기로 남음) */
     private suspend fun pushOrNull(entity: FavoriteEntity): FavoriteEntity? {
         if (!server.enabled || !canSave(entity)) return null
         return try {
-            val saved = server.save(entity.placeId, entity.alias, entity.searchKeyword, entity.category, entity.centerLatitude, entity.centerLongitude)
-            entity.copy(serverId = saved.id).also { dao.upsert(it) }
+            if (send(entity.accountUid, entity)) dao.get(entity.accountUid, entity.id) else null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             null
         }
     }
+
+    private fun currentUid(): String? = authRepository.currentUser.value?.uid
 
     private fun canSave(entity: FavoriteEntity) =
         server.canSave(entity.searchKeyword, entity.category, entity.centerLatitude, entity.centerLongitude)

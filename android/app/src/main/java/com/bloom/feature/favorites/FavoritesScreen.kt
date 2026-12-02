@@ -74,8 +74,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -118,11 +116,9 @@ class FavoritesViewModel internal constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     init {
-        // 화면을 열 때와 인터넷이 다시 연결될 때 동기화 대기 항목을 서버로 보냄(NFR-05: 연결되면 10초 안에 전송).
+        // 화면을 열 때 동기화 대기 항목을 서버로 보냄(다시 연결될 때 전송은 앱 전체에서, BloomApplication).
         // 실패는 조용히 넘김(항목에 '동기화 대기'가 그대로 보이고 다음 연결 때 다시 보냄)
-        viewModelScope.launch {
-            isOnlineFlow.distinctUntilChanged().filter { it }.collect { favoriteRepository.sync() }
-        }
+        viewModelScope.launch { favoriteRepository.sync() }
     }
 
     /** 별칭 수정 창(S-07-D1)을 연 항목. 화면 회전 후에도 창 유지 */

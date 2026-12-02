@@ -73,6 +73,24 @@ interface FavoriteDao {
     @Query("SELECT * FROM favorites WHERE accountUid = :accountUid AND serverId IS NULL")
     suspend fun unsent(accountUid: String): List<FavoriteEntity>
 
+    /**
+     * 서버 저장 확인을 기록. 보낸 그 장소가 그대로 남아 있을 때만 서버 ID 칸만 바꿈(바꾼 줄 수).
+     * 보내는 사이 지웠거나 장소를 바꿨으면 0: 지운 항목을 되살리거나 바꾼 별칭을 되돌리지 않게
+     */
+    @Query("UPDATE favorites SET serverId = :serverId WHERE accountUid = :accountUid AND id = :id AND placeId = :placeId")
+    suspend fun markSent(accountUid: String, id: String, placeId: String, serverId: String): Int
+
+    /**
+     * 기기 목록이 비어 있을 때만 서버 목록으로 채움(채웠으면 true).
+     * @Transaction: 확인과 저장을 한 묶음으로. 중간에 실패하거나 취소되면 모두 되돌려 다음에 다시 복원할 수 있게
+     */
+    @Transaction
+    suspend fun restoreIfEmpty(accountUid: String, entities: List<FavoriteEntity>): Boolean {
+        if (count(accountUid) > 0) return false
+        entities.forEach { upsert(it) }
+        return true
+    }
+
     /** 지운 줄 수. 다른 계정 항목이면 0 */
     @Query("DELETE FROM favorites WHERE accountUid = :accountUid AND id = :id")
     suspend fun delete(accountUid: String, id: String): Int

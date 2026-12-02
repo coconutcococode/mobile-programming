@@ -53,6 +53,11 @@ class LoginFavoriteSyncTest {
     private class Server : BloomApi {
         var exchanges = 0
         var offline = false
+        /** 이 placeId 저장만 실패 */
+        var failPlaceId: String? = null
+        var listFails = false
+        /** 저장 요청 중에 실행(그 사이 사용자 행동 흉내) */
+        var duringSave: suspend () -> Unit = {}
         var rejectExchange = false
         val saved = mutableListOf<FavoriteSaveDto>()
         val stored = mutableListOf<FavoriteDto>()
@@ -63,9 +68,13 @@ class LoginFavoriteSyncTest {
             if (rejectExchange) throw HttpException(Response.error<Any>(401, "{}".toResponseBody()))
             return ok(TokenExchangeDto("bloom-$exchanges", expiresIn = 900))
         }
-        override suspend fun favorites() = ok(FavoriteListDto(stored.toList()))
+        override suspend fun favorites(): ApiResponse<FavoriteListDto> {
+            if (listFails) throw IOException("offline")
+            return ok(FavoriteListDto(stored.toList()))
+        }
         override suspend fun saveFavorite(body: FavoriteSaveDto): ApiResponse<SavedFavoriteDto> {
-            if (offline) throw IOException("offline")
+            if (offline || body.placeId == failPlaceId) throw IOException("offline")
+            duringSave()
             saved += body
             val dto = FavoriteDto("s-${saved.size}", body.placeId, body.alias, body.lookupType, body.searchKeyword, body.category, body.center)
             stored += dto
@@ -92,6 +101,11 @@ class LoginFavoriteSyncTest {
             return before - rows.value.size
         }
         override suspend fun clearAccount(accountUid: String) { rows.value = rows.value.filterNot { it.accountUid == accountUid } }
+        override suspend fun markSent(accountUid: String, id: String, placeId: String, serverId: String): Int {
+            val row = rows.value.firstOrNull { it.accountUid == accountUid && it.id == id && it.placeId == placeId } ?: return 0
+            rows.value = rows.value.map { if (it === row) it.copy(serverId = serverId) else it }
+            return 1
+        }
     }
 
     private val cafe = Place("k-1", "동네 카페", "", LatLng(37.56, 126.97))
@@ -168,5 +182,70 @@ class LoginFavoriteSyncTest {
         val repo = RoomFavoriteRepository(Auth(), MemoryDao(), FavoriteSync(null))
         repo.add(cafe, "카페", PlaceSearchCondition(query = "카페"))
         assertEquals(SyncState.SYNCED, repo.observeFavorites().first().single().syncState)
+    }
+
+    @Test
+    fun `한 항목 전송이 실패해도 나머지 대기 항목은 계속 보낸다`() = runTest {
+        val server = Server().apply { offline = true }
+        val repo = RoomFavoriteRepository(Auth(), MemoryDao(), FavoriteSync(server))
+        repo.add(cafe, "카페", nearby)
+        repo.add(Place("k-2", "편의점", "", LatLng(37.56, 126.97)), "편의점", PlaceSearchCondition(query = "편의점"))
+
+        server.offline = false
+        server.failPlaceId = "k-1"
+        repo.sync()
+
+        val states = repo.observeFavorites().first().associate { it.placeId to it.syncState }
+        assertEquals(SyncState.PENDING, states["k-1"])
+        assertEquals(SyncState.SYNCED, states["k-2"])
+    }
+
+    @Test
+    fun `보내는 사이 지운 즐겨찾기는 되살아나지 않고 바꾼 별칭은 그대로다`() = runTest {
+        val server = Server().apply { offline = true }
+        val dao = MemoryDao()
+        val repo = RoomFavoriteRepository(Auth(), dao, FavoriteSync(server))
+        val kept = repo.add(cafe, "카페", nearby).getOrThrow()
+        val removed = repo.add(Place("k-2", "편의점", "", LatLng(37.56, 126.97)), "편의점", PlaceSearchCondition(query = "편의점")).getOrThrow()
+
+        server.offline = false
+        server.duringSave = {
+            repo.rename(kept.id, "새 이름")
+            repo.delete(removed.id)
+        }
+        repo.sync()
+
+        val list = repo.observeFavorites().first()
+        assertEquals(listOf("새 이름"), list.map { it.alias })
+    }
+
+    @Test
+    fun `로그인 직후 복원이 실패하면 다음 동기화 때 다시 복원한다`() = runTest {
+        val server = Server().apply {
+            stored += FavoriteDto("s-9", "k-9", "학교", "SEARCH", searchKeyword = "홍익대학교")
+            listFails = true
+        }
+        val repo = RoomFavoriteRepository(Auth(), MemoryDao(), FavoriteSync(server))
+        repo.syncAfterSignIn()
+        assertEquals(0, repo.observeFavorites().first().size)
+
+        server.listFails = false
+        repo.sync()
+        assertEquals(listOf("학교"), repo.observeFavorites().first().map { it.alias })
+    }
+
+    @Test
+    fun `토큰을 받는 사이 계정이 바뀌면 그 토큰을 쓰지 않는다`() = runTest {
+        val auth = object : AuthRepository {
+            override val currentUser = MutableStateFlow<UserAccount?>(UserAccount("u1", "a@example.com", null))
+            override suspend fun signInWithGoogle(activityContext: Context) = Result.success(currentUser.value!!)
+            override suspend fun signOut() = Unit
+            override suspend fun idToken(forceRefresh: Boolean): String {
+                currentUser.value = UserAccount("u2", "b@example.com", null)
+                return "firebase-u2"
+            }
+        }
+        val session = BloomSession(auth, Provider { Server() }) { 0L }
+        assertNull(session.token(forceRefresh = false))
     }
 }

@@ -41,8 +41,11 @@ class BloomSession internal constructor(
         cached?.takeIf { !forceRefresh && it.uid == uid && now() < it.expiresAtMillis - EXPIRY_MARGIN_MILLIS }
             ?.let { return it.value }
         val firebase = auth.idToken(forceRefresh) ?: return null
+        // 토큰을 받는 사이 계정이 바뀌었으면 다른 계정 토큰일 수 있어 쓰지 않음(계정 A 칸에 B 토큰이 들어가지 않게)
+        if (auth.currentUser.value?.uid != uid) return null
         try {
             val data = api.get().exchangeGoogleToken("Bearer $firebase").requireData()
+            if (auth.currentUser.value?.uid != uid) return null
             Token(uid, data.accessToken, now() + data.expiresIn * 1_000).also { cached = it }.value
         } catch (e: CancellationException) {
             throw e
