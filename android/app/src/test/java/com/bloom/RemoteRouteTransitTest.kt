@@ -338,4 +338,24 @@ class RemoteRouteTransitTest {
         assertEquals(ArrivalStatus.NO_ARRIVALS, info.status)
         assertEquals(listOf("272", "171", "710"), info.routes.map { it.label })
     }
+
+    @Test
+    fun multiBusSegmentWithOneMatchedBusStillShowsItsNumber() = runTest {
+        api.arrivalBody = busBody("2026-12-01T05:00:10Z", "2026-12-01T05:03:30Z")
+        // 272 · 171 · 710 중 272 만 대조됨: 서버는 arrivalTarget 을 비우고 목록에 272 하나만 줌
+        val oneOfMany = multiBusSegment.copy(
+            transit = multiBusSegment.transit!!.copy(arrivalTargets = multiBusSegment.transit!!.arrivalTargets.take(1)),
+        )
+        assertEquals(listOf(RouteArrival("272", 3, null)), transit("2026-12-01T14:00:20+09:00").arrivals(oneOfMany).getOrThrow().routes)
+
+        // 버스 하나인 구간(목록의 이름이 구간 이름과 같음)은 지금처럼 버스별 줄 없이
+        val bus = ArrivalTarget.Bus("107900003", "107900256", 1)
+        val singleBus = Segment(
+            TransitMode.BUS, 5, "성북02", "한성대정문", "성북세무서앞",
+            transit = TransitDetail(TransitMatchStatus.MATCHED, bus, arrivalTargets = listOf(RouteArrivalTarget("성북02", bus))),
+        )
+        val single = transit("2026-12-01T14:00:20+09:00").arrivals(singleBus).getOrThrow()
+        assertTrue(single.routes.isEmpty())
+        assertEquals("성북02", single.routeLabel)
+    }
 }

@@ -268,6 +268,12 @@ class ArrivalUpdatesTest {
         val none = multi.copy(firstMinutes = null, status = ArrivalStatus.NO_ARRIVALS, routes = multi.routes.map { it.copy(firstMinutes = null, secondMinutes = null) })
         assertEquals("도착 예정 버스 없음", arrivalCardText(ArrivalState.Live(none), TransitMode.BUS).main)
         assertEquals("171 · 272 · 710 도착 예정 없음 (14:02 기준)", arrivalNotificationLine(ArrivalState.Live(none)))
+
+        // 여러 대 중 한 대만 대조됐어도 어느 버스인지 번호를 붙인다
+        val one = multi.copy(routes = multi.routes.take(1))
+        assertEquals("171 3분 후", arrivalCardText(ArrivalState.Live(one), TransitMode.BUS).main)
+        assertEquals(emptyList<String>(), arrivalCardText(ArrivalState.Live(one), TransitMode.BUS).body)
+        assertEquals("171 3분 후 (14:02 기준)", arrivalNotificationLine(ArrivalState.Live(one)))
     }
 
     @Test
