@@ -284,11 +284,8 @@ private fun RouteSummary(candidate: RouteCandidate, hasActiveGuide: Boolean, onO
             color = BloomTheme.colors.textSecondary,
         )
         SegmentBar(candidate.segments)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            candidate.segments.forEach { seg ->
-                Text("• ${seg.label} ${seg.durationMinutes}분  ${seg.startName} → ${seg.endName}", style = MaterialTheme.typography.bodyMedium)
-            }
-        }
+        // 구간 목록: 수단 아이콘 + 무엇을 몇 분(굵게) + 어디서 어디까지(#86)
+        SegmentStepList(candidate.segments, Modifier.padding(top = 8.dp))
     }
 }
 

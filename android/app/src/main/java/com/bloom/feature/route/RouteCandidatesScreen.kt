@@ -3,15 +3,12 @@ package com.bloom.feature.route
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -30,9 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -163,7 +158,7 @@ internal fun RouteCandidatesContent(
     }
 }
 
-/** 후보 카드: 소요 시간(가장 크게) → 구간 막대 → 환승·도보 거리 (5.4 근접성). */
+/** 후보 카드: 소요 시간(가장 크게) → 구간 막대(구간별 시간) → 탈 것 순서 · 환승 · 도보 거리 (5.4 근접성). */
 @Composable
 private fun RouteCandidateCard(candidate: RouteCandidate, onClick: () -> Unit) {
     Card(
@@ -178,37 +173,12 @@ private fun RouteCandidateCard(candidate: RouteCandidate, onClick: () -> Unit) {
                 Text("${candidate.arrivalTime.format(TimeFormat)} 도착", style = MaterialTheme.typography.bodySmall, color = BloomTheme.colors.textSecondary)
             }
             SegmentBar(candidate.segments)
+            // 막대에는 시간만 있으므로 탈 것 순서는 여기서: '성북02 → 8111 · 환승 1회 · 도보 1066m'
             Text(
-                "환승 ${candidate.transferCount}회 · 도보 ${candidate.walkMeters}m",
+                candidateSummary(candidate),
                 style = MaterialTheme.typography.bodySmall,
                 color = BloomTheme.colors.textSecondary,
             )
-        }
-    }
-}
-
-/** 구간 막대. 색 + 글자('도보 6', '7016 12', '2호선 6')로 구분한다(6.4). */
-@Composable
-internal fun SegmentBar(segments: List<Segment>, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().height(24.dp).clip(RoundedCornerShape(6.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        segments.forEach { seg ->
-            val (bg, fg) = when (seg.mode) {
-                TransitMode.WALK -> BloomTheme.colors.segmentWalk to BloomTheme.colors.onSegmentWalk
-                TransitMode.BUS -> BloomTheme.colors.segmentBus to BloomTheme.colors.onSegmentBus
-                TransitMode.SUBWAY -> BloomTheme.colors.segmentSubway to BloomTheme.colors.onSegmentSubway
-            }
-            Box(
-                Modifier.weight(seg.durationMinutes.coerceAtLeast(1).toFloat()).fillMaxSize().background(bg),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    "${seg.label} ${seg.durationMinutes}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                )
-            }
         }
     }
 }
