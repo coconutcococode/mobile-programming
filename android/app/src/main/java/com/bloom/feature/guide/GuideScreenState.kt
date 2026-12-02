@@ -5,6 +5,7 @@ import com.bloom.core.model.ArrivalState
 import com.bloom.core.model.ArrivalStatus
 import com.bloom.core.model.GuideSession
 import com.bloom.core.model.GuideStepType
+import com.bloom.core.model.RouteArrival
 import com.bloom.core.model.Segment
 import com.bloom.core.model.TransitMode
 import java.time.format.DateTimeFormatter
@@ -152,6 +153,29 @@ private fun ArrivalInfo.title() = if (source.isTimetable) "시간표 기준 도�
 
 private fun ArrivalInfo.sourceLabel() = if (source.isTimetable) "공공데이터포털" else "서울특별시"
 
+/** 버스 여러 대가 묶인 구간이라 버스 번호를 붙여 버스별 줄로 보여 줄지(#75). 대조된 버스가 하나뿐이어도 번호를 붙인다 */
+private val ArrivalInfo.isMultiRoute: Boolean get() = routes.isNotEmpty()
+
+/** 버스별 한 줄: "272 3분 후", "710 도착 예정 없음" */
+private fun RouteArrival.text() = if (firstMinutes == null) "$label 도착 예정 없음" else "$label ${minutesText(firstMinutes)}"
+
+/** 카드와 알림에 보여 줄 버스 수. 중앙차로처럼 많이 묶인 구간은 먼저 오는 버스만 보이고 나머지는 "외 N대" */
+private const val MAX_ROUTE_LINES = 3
+
+private fun ArrivalInfo.hiddenRoutesText(): String? = (routes.size - MAX_ROUTE_LINES).takeIf { it > 0 }?.let { "외 ${it}대" }
+
+/** 카드 아래 줄. 버스 한 대만 남으면 그 버스의 다음 도착, 여러 대면 나머지 버스(최대 [MAX_ROUTE_LINES] 대까지) */
+private fun ArrivalInfo.routeBody(mode: TransitMode?): List<String> =
+    routes.singleOrNull()?.let { only -> listOfNotNull(only.secondMinutes?.let { "${nextVehicle(mode)} ${minutesText(it)}" }) }
+        ?: (routes.drop(1).take(MAX_ROUTE_LINES - 1).map { it.text() } + listOfNotNull(hiddenRoutesText()))
+
+/** 카드 큰 글씨. 버스 여러 대면 가장 먼저 오는 버스 줄 */
+private fun ArrivalInfo.mainText(mode: TransitMode?) = when {
+    status == ArrivalStatus.NO_ARRIVALS -> "도착 예정 ${vehicle(mode)} 없음"
+    isMultiRoute -> routes.first().text()
+    else -> minutesFor(firstMinutes)
+}
+
 private fun nextVehicle(mode: TransitMode?) = if (mode == TransitMode.BUS) "다음 버스" else "다음 열차"
 
 private fun vehicle(mode: TransitMode?) = if (mode == TransitMode.BUS) "버스" else "열차"
@@ -169,8 +193,12 @@ fun arrivalCardText(state: ArrivalState, mode: TransitMode?): ArrivalCardText = 
         else -> ArrivalCardText(
             title = state.info.title(),
             baseTime = "${state.info.baseTimeText()} 기준",
-            main = state.info.minutesFor(state.info.firstMinutes),
-            body = listOfNotNull(state.info.secondMinutes?.let { "${nextVehicle(mode)} ${state.info.minutesFor(it)}" }),
+            main = state.info.mainText(mode),
+            body = if (state.info.isMultiRoute) {
+                state.info.routeBody(mode)
+            } else {
+                listOfNotNull(state.info.secondMinutes?.let { "${nextVehicle(mode)} ${state.info.minutesFor(it)}" })
+            },
             source = state.info.sourceLabel(),
         )
     }
@@ -197,7 +225,7 @@ fun arrivalCardText(state: ArrivalState, mode: TransitMode?): ArrivalCardText = 
     is ArrivalState.Offline -> ArrivalCardText(
         title = state.last?.title() ?: "실시간 도착 정보",
         baseTime = state.last?.let { "연결 끊김 · ${it.baseTimeText()} 기준" } ?: "연결 끊김",
-        main = state.last?.let { if (it.status == ArrivalStatus.NO_ARRIVALS) "도착 예정 ${vehicle(mode)} 없음" else it.minutesFor(it.firstMinutes) },
+        main = state.last?.mainText(mode),
         body = listOf("연결되면 5초 안에 다시 조회해요"),
         dimmed = true,
         source = state.last?.sourceLabel(),
@@ -212,18 +240,37 @@ fun arrivalNotificationLine(state: ArrivalState): String = when (state) {
     ArrivalState.Loading -> "도착 정보 확인 중…"
     is ArrivalState.Live -> buildString {
         val info = state.info
-        when (info.status) {
-            ArrivalStatus.NO_ARRIVALS -> append("${info.routeLabel} 도착 예정 없음")
-            else -> {
-                append(info.routeLabel)
-                if (info.source.isTimetable) append(" 시간표 기준")
-                append(" ${info.minutesFor(info.firstMinutes)}")
+        when {
+            // 버스 여러 대: "272 3분 후 · 171 7분 후 · 710 도착 예정 없음 외 2대 (14:02 기준)"
+            info.isMultiRoute && info.status == ArrivalStatus.NO_ARRIVALS ->
+                append(
+                    (listOf(info.routes.take(MAX_ROUTE_LINES).joinToString(" · ") { it.label }) + listOfNotNull(info.hiddenRoutesText()))
+                        .joinToString(" ") + " 도착 예정 없음",
+                )
+            info.isMultiRoute -> {
+                append(info.routes.take(MAX_ROUTE_LINES).joinToString(" · ") { it.text() })
+                // 한 대만 남으면 그 버스의 다음 도착
+                info.routes.singleOrNull()?.secondMinutes?.let { append(" · 다음 ${minutesText(it)}") }
+                info.hiddenRoutesText()?.let { append(" $it") }
             }
+            else -> appendSingle(info)
         }
-        info.secondMinutes?.let { append(" · 다음 ${info.minutesFor(it)}") }
         append(" (${info.baseTimeText()} 기준)")
     }
     is ArrivalState.Unavailable -> if (state.status == ArrivalStatus.UNSUPPORTED_AREA) "실시간 미제공 지역" else "실시간 정보 미제공"
     is ArrivalState.Failed -> state.timetable?.let { "시간표 기준 ${timetableMinutesText(it.minutes)}" } ?: "실시간 도착 정보를 불러올 수 없어요"
     is ArrivalState.Offline -> state.last?.let { "연결 끊김 · ${it.baseTimeText()} 기준" } ?: "연결 끊김"
+}
+
+/** 노선 하나: "150번 3분 후 · 다음 11분 후" */
+private fun StringBuilder.appendSingle(info: ArrivalInfo) {
+    when (info.status) {
+        ArrivalStatus.NO_ARRIVALS -> append("${info.routeLabel} 도착 예정 없음")
+        else -> {
+            append(info.routeLabel)
+            if (info.source.isTimetable) append(" 시간표 기준")
+            append(" ${info.minutesFor(info.firstMinutes)}")
+        }
+    }
+    info.secondMinutes?.let { append(" · 다음 ${info.minutesFor(it)}") }
 }

@@ -56,18 +56,23 @@ sealed interface ArrivalTarget {
     data class Subway(val target: SubwayTarget) : ArrivalTarget
 }
 
+/** 버스 여러 대가 묶인 구간("272 · 171 · 710")의 버스 하나. [label] 은 버스 번호 */
+data class RouteArrivalTarget(val label: String, val target: ArrivalTarget)
+
 /** 승차부터 하차까지의 정류소·역. 좌표는 서버가 확보한 경우에만 있다. */
 data class TransitStop(val name: String, val location: LatLng? = null)
 
 /**
  * 버스·지하철 구간의 대조 결과와 조회 대상.
  * @param arrivalTarget [matchStatus] 가 [TransitMatchStatus.MATCHED] 일 때만 있다.
+ * @param arrivalTargets 버스 여러 대가 묶인 구간의 버스별 조회 대상. 있으면 [arrivalTarget] 대신 버스마다 조회한다.
  * @param timetableTarget 지하철 시간표 대상. 실시간 미제공 지역에서도 있을 수 있다.
  * @param stops 승차부터 하차까지 확보한 정류소·역. 모르면 null.
  */
 data class TransitDetail(
     val matchStatus: TransitMatchStatus,
     val arrivalTarget: ArrivalTarget? = null,
+    val arrivalTargets: List<RouteArrivalTarget> = emptyList(),
     val timetableTarget: SubwayTarget? = null,
     val stops: List<TransitStop>? = null,
 )

@@ -10,6 +10,7 @@ import com.bloom.core.model.GuideStepType
 import com.bloom.core.model.LatLng
 import com.bloom.core.model.NextDeparture
 import com.bloom.core.model.Place
+import com.bloom.core.model.RouteArrival
 import com.bloom.core.model.RouteCandidate
 import com.bloom.core.model.Segment
 import com.bloom.core.model.SubwayTarget
@@ -250,6 +251,54 @@ class ArrivalUpdatesTest {
         assertTrue(offline.dimmed)
 
         assertTrue(arrivalCardText(ArrivalState.Failed(3), TransitMode.SUBWAY).showRetry)
+    }
+
+    @Test
+    fun `버스 여러 대 구간은 카드와 알림에 버스별로 한 줄씩 보여 준다`() {
+        // routes 는 먼저 오는 순(도착 예정 없는 버스는 뒤), 큰 값은 가장 먼저 오는 버스
+        val multi = ArrivalInfo(
+            "272", 0, 15, LocalTime.of(14, 2), ArrivalStatus.REALTIME, ArrivalSource.SEOUL_BUS,
+            routes = listOf(RouteArrival("272", 0, 15), RouteArrival("171", 3, null), RouteArrival("710", null, null)),
+        )
+        val card = arrivalCardText(ArrivalState.Live(multi), TransitMode.BUS)
+        assertEquals("272 곧 도착", card.main)
+        assertEquals(listOf("171 3분 후", "710 도착 예정 없음"), card.body)
+        assertEquals("272 곧 도착 · 171 3분 후 · 710 도착 예정 없음 (14:02 기준)", arrivalNotificationLine(ArrivalState.Live(multi)))
+        assertEquals("272 곧 도착", arrivalCardText(ArrivalState.Offline(multi), TransitMode.BUS).main)
+
+        val none = multi.copy(firstMinutes = null, secondMinutes = null, status = ArrivalStatus.NO_ARRIVALS, routes = multi.routes.map { it.copy(firstMinutes = null, secondMinutes = null) })
+        assertEquals("도착 예정 버스 없음", arrivalCardText(ArrivalState.Live(none), TransitMode.BUS).main)
+        assertEquals("272 · 171 · 710 도착 예정 없음 (14:02 기준)", arrivalNotificationLine(ArrivalState.Live(none)))
+    }
+
+    @Test
+    fun `여러 대 중 한 대만 남으면 버스 번호와 그 버스의 다음 도착을 보여 준다`() {
+        val one = ArrivalInfo(
+            "171", 3, 15, LocalTime.of(14, 2), ArrivalStatus.REALTIME, ArrivalSource.SEOUL_BUS,
+            routes = listOf(RouteArrival("171", 3, 15)),
+        )
+        val card = arrivalCardText(ArrivalState.Live(one), TransitMode.BUS)
+        assertEquals("171 3분 후", card.main)
+        assertEquals(listOf("다음 버스 15분 후"), card.body)
+        assertEquals("171 3분 후 · 다음 15분 후 (14:02 기준)", arrivalNotificationLine(ArrivalState.Live(one)))
+    }
+
+    @Test
+    fun `묶인 버스가 많으면 먼저 오는 3대만 보이고 나머지는 외 N대로 줄인다`() {
+        val many = ArrivalInfo(
+            "272", 1, null, LocalTime.of(14, 2), ArrivalStatus.REALTIME, ArrivalSource.SEOUL_BUS,
+            routes = listOf(
+                RouteArrival("272", 1, null), RouteArrival("171", 3, null), RouteArrival("710", 5, null),
+                RouteArrival("162", 9, null), RouteArrival("151", null, null),
+            ),
+        )
+        val card = arrivalCardText(ArrivalState.Live(many), TransitMode.BUS)
+        assertEquals("272 1분 후", card.main)
+        assertEquals(listOf("171 3분 후", "710 5분 후", "외 2대"), card.body)
+        assertEquals("272 1분 후 · 171 3분 후 · 710 5분 후 외 2대 (14:02 기준)", arrivalNotificationLine(ArrivalState.Live(many)))
+
+        val none = many.copy(firstMinutes = null, status = ArrivalStatus.NO_ARRIVALS, routes = many.routes.map { it.copy(firstMinutes = null) })
+        assertEquals("272 · 171 · 710 외 2대 도착 예정 없음 (14:02 기준)", arrivalNotificationLine(ArrivalState.Live(none)))
     }
 
     @Test

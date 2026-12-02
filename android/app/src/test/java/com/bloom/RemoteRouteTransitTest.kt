@@ -5,6 +5,8 @@ import com.bloom.core.model.ArrivalStatus
 import com.bloom.core.model.ArrivalTarget
 import com.bloom.core.model.LatLng
 import com.bloom.core.model.Place
+import com.bloom.core.model.RouteArrival
+import com.bloom.core.model.RouteArrivalTarget
 import com.bloom.core.model.Segment
 import com.bloom.core.model.SubwayTarget
 import com.bloom.core.model.TransitDetail
@@ -19,8 +21,10 @@ import com.bloom.core.network.dto.RouteSearchDto
 import com.bloom.core.network.dto.RouteSearchRequestDto
 import com.bloom.core.network.dto.TimetableListDto
 import com.bloom.core.network.dto.TimetableRequestDto
+import com.bloom.core.network.dto.TransitDetailDto
 import com.bloom.data.remote.RemoteRouteRepository
 import com.bloom.data.remote.RemoteTransitRepository
+import com.bloom.data.remote.toDetail
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -30,6 +34,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.time.Clock
 import java.time.LocalTime
 import java.time.OffsetDateTime
@@ -54,9 +59,14 @@ class RemoteRouteTransitTest {
             return json.decodeFromString(routeBody)
         }
 
+        /** 버스별 응답(노선 ID → 본문). FAIL 이면 연결 실패처럼 예외 */
+        val arrivalBodiesByRoute = mutableMapOf<String, String>()
+
         override suspend fun arrivals(body: ArrivalTargetDto): ApiResponse<ArrivalDto> {
             arrivalRequests += body
-            return json.decodeFromString(arrivalBody)
+            val text = arrivalBodiesByRoute[body.routeId] ?: arrivalBody
+            if (text == "FAIL") throw IOException("연결 실패")
+            return json.decodeFromString(text)
         }
 
         override suspend fun subwayTimetables(body: TimetableRequestDto): ApiResponse<TimetableListDto> {
@@ -250,5 +260,111 @@ class RemoteRouteTransitTest {
         val item = transit("2026-12-01T14:00:00+09:00").timetable(line2).getOrThrow()
         assertFalse(item.available)
         assertTrue(item.departures.isEmpty())
+    }
+
+    // ---- 버스 여러 대가 묶인 구간(#75) ----
+
+    @Test
+    fun multiBusTargetsMakeSegmentMatchedAndSkipBrokenOnes() {
+        val dto = json.decodeFromString(
+            TransitDetailDto.serializer(),
+            """{"matchStatus":"MATCH_FAILED","arrivalTarget":null,"timetableTarget":null,"stops":null,"arrivalTargets":[
+                {"label":"272","arrivalTarget":{"mode":"BUS","routeId":"100100049","stopId":"107000071","stopSequence":12}},
+                {"label":"171","arrivalTarget":{"mode":"BUS","routeId":"100100032","stopId":"107000071","stopSequence":20}},
+                {"label":"710","arrivalTarget":{"mode":"BUS","routeId":"100100110","stopId":"107000071"}}]}""",
+        )
+
+        val detail = dto.toDetail()
+
+        // 버스별 대상이 하나라도 맞으면 조회할 수 있으므로 MATCHED, 모양이 맞지 않는 710 은 뺌
+        assertEquals(TransitMatchStatus.MATCHED, detail.matchStatus)
+        assertNull(detail.arrivalTarget)
+        assertEquals(listOf("272", "171"), detail.arrivalTargets.map { it.label })
+        assertEquals(ArrivalTarget.Bus("100100049", "107000071", 12), detail.arrivalTargets.first().target)
+    }
+
+    private val multiBusSegment = Segment(
+        TransitMode.BUS, 15, "272 · 171 · 710", "삼선교.한성대학교", "덕성여중고",
+        transit = TransitDetail(
+            TransitMatchStatus.MATCHED,
+            arrivalTargets = listOf(
+                RouteArrivalTarget("272", ArrivalTarget.Bus("272", "stop", 12)),
+                RouteArrivalTarget("171", ArrivalTarget.Bus("171", "stop", 20)),
+                RouteArrivalTarget("710", ArrivalTarget.Bus("710", "stop", 7)),
+            ),
+        ),
+    )
+
+    private fun busBody(baseTime: String, vararg arrivals: String) =
+        """{"success":true,"data":{"status":"${if (arrivals.isEmpty()) "NO_ARRIVALS" else "REALTIME"}","source":"SEOUL_BUS",""" +
+            """"baseTime":"$baseTime","arrivals":[${arrivals.joinToString(",") { "\"$it\"" }}],"retryAfterSeconds":30}}"""
+
+    @Test
+    fun multiBusArrivalsAreQueriedPerBusAndSortedBySoonest() = runTest {
+        api.arrivalBodiesByRoute["272"] = busBody("2026-12-01T05:00:10Z", "2026-12-01T05:07:30Z", "2026-12-01T05:15:30Z")
+        api.arrivalBodiesByRoute["171"] = busBody("2026-12-01T04:59:40Z", "2026-12-01T05:03:30Z")
+        api.arrivalBodiesByRoute["710"] = busBody("2026-12-01T05:00:10Z")
+
+        val info = transit("2026-12-01T14:00:20+09:00").arrivals(multiBusSegment).getOrThrow()
+
+        assertEquals(listOf("272", "171", "710"), api.arrivalRequests.map { it.routeId })
+        // 먼저 오는 순, 도착 예정 없는 버스는 뒤
+        assertEquals(listOf(RouteArrival("171", 3, null), RouteArrival("272", 7, 15), RouteArrival("710", null, null)), info.routes)
+        // 큰 값은 가장 먼저 오는 버스, 기준 시각은 가장 이른 것
+        assertEquals("171", info.routeLabel)
+        assertEquals(3, info.firstMinutes)
+        assertEquals(ArrivalStatus.REALTIME, info.status)
+        assertEquals(LocalTime.of(13, 59), info.baseTime)
+    }
+
+    @Test
+    fun multiBusSkipsFailedBusesAndFailsOnlyWhenAllFail() = runTest {
+        api.arrivalBodiesByRoute["272"] = "FAIL"
+        api.arrivalBodiesByRoute["171"] = busBody("2026-12-01T05:00:10Z", "2026-12-01T05:03:30Z")
+        api.arrivalBodiesByRoute["710"] = """{"success":true,"data":{"status":"MATCH_FAILED","source":null,"baseTime":null,"arrivals":[]}}"""
+        val partial = transit("2026-12-01T14:00:20+09:00").arrivals(multiBusSegment).getOrThrow()
+        assertEquals(listOf(RouteArrival("171", 3, null)), partial.routes)
+        assertEquals(ArrivalStatus.REALTIME, partial.status)
+
+        api.arrivalBodiesByRoute["171"] = "FAIL"
+        api.arrivalBodiesByRoute["710"] = "FAIL"
+        assertTrue(transit("2026-12-01T14:00:20+09:00").arrivals(multiBusSegment).isFailure)
+
+        // 일시적 실패와 대조 실패만 섞이면 미제공으로 끝내지 않고 실패로 돌려 30초 뒤 다시 조회하게 한다
+        api.arrivalBodiesByRoute["710"] = """{"success":true,"data":{"status":"MATCH_FAILED","source":null,"baseTime":null,"arrivals":[]}}"""
+        assertTrue(transit("2026-12-01T14:00:20+09:00").arrivals(multiBusSegment).isFailure)
+
+        // 모든 버스가 답했는데 전부 미제공이면 그 상태로 끝낸다
+        api.arrivalBody = """{"success":true,"data":{"status":"MATCH_FAILED","source":null,"baseTime":null,"arrivals":[]}}"""
+        api.arrivalBodiesByRoute.clear()
+        assertEquals(ArrivalStatus.MATCH_FAILED, transit("2026-12-01T14:00:20+09:00").arrivals(multiBusSegment).getOrThrow().status)
+    }
+
+    @Test
+    fun multiBusWithNoArrivalsAnywhereIsNoArrivals() = runTest {
+        api.arrivalBody = busBody("2026-12-01T05:00:10Z")
+        val info = transit("2026-12-01T14:00:20+09:00").arrivals(multiBusSegment).getOrThrow()
+        assertEquals(ArrivalStatus.NO_ARRIVALS, info.status)
+        assertEquals(listOf("272", "171", "710"), info.routes.map { it.label })
+    }
+
+    @Test
+    fun multiBusSegmentWithOneMatchedBusStillShowsItsNumber() = runTest {
+        api.arrivalBody = busBody("2026-12-01T05:00:10Z", "2026-12-01T05:03:30Z")
+        // 272 · 171 · 710 중 272 만 대조됨: 서버는 arrivalTarget 을 비우고 목록에 272 하나만 줌
+        val oneOfMany = multiBusSegment.copy(
+            transit = multiBusSegment.transit!!.copy(arrivalTargets = multiBusSegment.transit!!.arrivalTargets.take(1)),
+        )
+        assertEquals(listOf(RouteArrival("272", 3, null)), transit("2026-12-01T14:00:20+09:00").arrivals(oneOfMany).getOrThrow().routes)
+
+        // 버스 하나인 구간(목록의 이름이 구간 이름과 같음)은 지금처럼 버스별 줄 없이
+        val bus = ArrivalTarget.Bus("107900003", "107900256", 1)
+        val singleBus = Segment(
+            TransitMode.BUS, 5, "성북02", "한성대정문", "성북세무서앞",
+            transit = TransitDetail(TransitMatchStatus.MATCHED, bus, arrivalTargets = listOf(RouteArrivalTarget("성북02", bus))),
+        )
+        val single = transit("2026-12-01T14:00:20+09:00").arrivals(singleBus).getOrThrow()
+        assertTrue(single.routes.isEmpty())
+        assertEquals("성북02", single.routeLabel)
     }
 }
