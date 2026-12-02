@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -276,34 +275,25 @@ fun GuideScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            // 주 버튼은 넓은 화면에서 최대 폭으로 줄어든다. 아래 글자 버튼 줄도 같은 폭으로 묶어 가운데에 두어 좌우를 맞춘다
-            Column(
-                Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .widthIn(max = BloomDimens.PrimaryButtonMaxWidth)
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(BloomDimens.CardGap),
-            ) {
-                BloomPrimaryButton(
-                    text = if (action == GuidePrimaryAction.REROUTE && rerouting) "경로를 찾는 중…" else action.label,
-                    enabled = !(action == GuidePrimaryAction.REROUTE && rerouting) &&
-                        !(action == GuidePrimaryAction.BOARD && current.needsRouteChoice),
-                    large = true,
-                    onClick = {
-                        when (action) {
-                            GuidePrimaryAction.END -> showEndDialog = true
-                            GuidePrimaryAction.REROUTE -> viewModel.reroute()
-                            GuidePrimaryAction.BOARD -> viewModel.board()
-                            GuidePrimaryAction.ALIGHT -> viewModel.alight()
-                            GuidePrimaryAction.NEXT -> viewModel.next()
-                        }
-                    },
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    BloomTextButton("다음 단계로 넘기기", onClick = viewModel::next)
-                    BloomTextButton("안내 종료", onClick = { showEndDialog = true }) // 작게, 오른쪽(오탭 방지)
-                }
+            BloomPrimaryButton(
+                text = if (action == GuidePrimaryAction.REROUTE && rerouting) "경로를 찾는 중…" else action.label,
+                enabled = !(action == GuidePrimaryAction.REROUTE && rerouting) &&
+                    !(action == GuidePrimaryAction.BOARD && current.needsRouteChoice),
+                large = true,
+                onClick = {
+                    when (action) {
+                        GuidePrimaryAction.END -> showEndDialog = true
+                        GuidePrimaryAction.REROUTE -> viewModel.reroute()
+                        GuidePrimaryAction.BOARD -> viewModel.board()
+                        GuidePrimaryAction.ALIGHT -> viewModel.alight()
+                        GuidePrimaryAction.NEXT -> viewModel.next()
+                    }
+                },
+            )
+            // 주 버튼과 같은 폭. 두 글자 버튼의 바깥 여백이 같아 좌우 대칭
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                BloomTextButton("다음 단계로 넘기기", onClick = viewModel::next)
+                BloomTextButton("안내 종료", onClick = { showEndDialog = true }) // 작게, 오른쪽(오탭 방지)
             }
         }
     }

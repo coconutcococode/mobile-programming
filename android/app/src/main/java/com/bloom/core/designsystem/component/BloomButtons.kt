@@ -2,7 +2,6 @@ package com.bloom.core.designsystem.component
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -18,6 +17,7 @@ private val ButtonShape = RoundedCornerShape(BloomDimens.CardRadius)
 
 /**
  * 주 버튼(네이비 채움). S-03·S-04 처럼 걸으며 누르는 버튼은 [large] = true (56dp), 그 외 52dp.
+ * 폭은 놓인 자리를 꽉 채워 위아래 내용과 좌우 여백이 같다(최대 폭을 두면 넓은 화면에서 왼쪽에 쏠림)
  */
 @Composable
 fun BloomPrimaryButton(
@@ -32,7 +32,6 @@ fun BloomPrimaryButton(
         enabled = enabled,
         shape = ButtonShape,
         modifier = modifier
-            .widthIn(max = BloomDimens.PrimaryButtonMaxWidth)
             .fillMaxWidth()
             .heightIn(min = if (large) BloomDimens.PrimaryButtonHeight else BloomDimens.PrimaryButtonHeightCompact),
     ) {
