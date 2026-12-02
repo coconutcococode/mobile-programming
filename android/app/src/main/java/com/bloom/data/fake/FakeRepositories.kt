@@ -281,4 +281,15 @@ class FakeFavoriteRepository @Inject constructor(
         favorites.update { list -> list.filterNot { it.id == favoriteId } }
         return Result.success(Unit)
     }
+
+    override suspend fun replacePlace(favoriteId: String, place: Place, condition: PlaceSearchCondition): Result<Unit> {
+        val stored = condition.forStorage()
+        favorites.update { list ->
+            list.map {
+                if (it.id != favoriteId) it
+                else it.copy(placeId = place.id, searchKeyword = stored.query.orEmpty(), category = stored.category, center = stored.center)
+            }
+        }
+        return Result.success(Unit)
+    }
 }

@@ -63,6 +63,9 @@ interface FavoriteRepository {
     suspend fun add(place: Place, alias: String, condition: PlaceSearchCondition): Result<Favorite>
     suspend fun rename(favoriteId: String, alias: String): Result<Unit>
     suspend fun delete(favoriteId: String): Result<Unit>
+
+    /** 장소 정보 변경(S-07-4)에서 다시 고른 장소로 바꿈. 별칭은 그대로, 재검색 조건은 다시 고른 화면의 조건 */
+    suspend fun replacePlace(favoriteId: String, place: Place, condition: PlaceSearchCondition): Result<Unit>
 }
 
 interface AuthRepository {

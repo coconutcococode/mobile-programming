@@ -32,7 +32,10 @@ data class FavoriteEntity(
     val placeId: String,
     val alias: String,
     val searchKeyword: String,
-    val address: String,
+    /** 재검색 조건(#14): 주변에서 저장한 카테고리(PlaceCategory 이름)와 약 100m 로 반올림한 중심. 검색어로 저장했으면 null */
+    val category: String?,
+    val centerLatitude: Double?,
+    val centerLongitude: Double?,
     val updatedAtMillis: Long,
 )
 
@@ -55,8 +58,18 @@ interface FavoriteDao {
     @Upsert
     suspend fun upsert(entity: FavoriteEntity)
 
-    @Query("DELETE FROM favorites WHERE id = :id")
-    suspend fun delete(id: String)
+    @Query("SELECT * FROM favorites WHERE accountUid = :accountUid AND placeId = :placeId LIMIT 1")
+    suspend fun find(accountUid: String, placeId: String): FavoriteEntity?
+
+    @Query("SELECT * FROM favorites WHERE accountUid = :accountUid AND id = :id")
+    suspend fun get(accountUid: String, id: String): FavoriteEntity?
+
+    @Query("SELECT COUNT(*) FROM favorites WHERE accountUid = :accountUid")
+    suspend fun count(accountUid: String): Int
+
+    /** 지운 줄 수. 다른 계정 항목이면 0 */
+    @Query("DELETE FROM favorites WHERE accountUid = :accountUid AND id = :id")
+    suspend fun delete(accountUid: String, id: String): Int
 
     @Query("DELETE FROM favorites WHERE accountUid = :accountUid")
     suspend fun clearAccount(accountUid: String)
@@ -116,7 +129,7 @@ interface RecentDestinationDao {
 
 @Database(
     entities = [FavoriteEntity::class, PendingFavoriteChangeEntity::class, RecentDestinationEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class BloomDatabase : RoomDatabase() {
@@ -138,6 +151,27 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+/**
+ * 버전 2 → 3: 즐겨찾기 표에 재검색 조건 칸(카테고리, 중심 좌표) 추가, 카카오 주소 칸 삭제(카카오 응답은 장소 ID 만 저장, NFR-11).
+ * SQLite 는 기기 버전에 따라 칸 삭제(DROP COLUMN)를 못 해서 새 표를 만들어 옮긴 뒤 바꿔 끼움. 기존 별칭, 검색어는 유지
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `favorites_new` (`id` TEXT NOT NULL, `accountUid` TEXT NOT NULL, `placeId` TEXT NOT NULL, " +
+                "`alias` TEXT NOT NULL, `searchKeyword` TEXT NOT NULL, `category` TEXT, `centerLatitude` REAL, `centerLongitude` REAL, " +
+                "`updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "INSERT INTO `favorites_new` (`id`, `accountUid`, `placeId`, `alias`, `searchKeyword`, `updatedAtMillis`) " +
+                "SELECT `id`, `accountUid`, `placeId`, `alias`, `searchKeyword`, `updatedAtMillis` FROM `favorites`",
+        )
+        db.execSQL("DROP TABLE `favorites`")
+        db.execSQL("ALTER TABLE `favorites_new` RENAME TO `favorites`")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_favorites_accountUid` ON `favorites` (`accountUid`)")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -145,7 +179,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): BloomDatabase =
         Room.databaseBuilder(context, BloomDatabase::class.java, "bloom.db")
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides

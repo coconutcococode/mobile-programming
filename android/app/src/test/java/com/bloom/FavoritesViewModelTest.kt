@@ -6,6 +6,7 @@ import com.bloom.core.model.Favorite
 import com.bloom.core.model.Place
 import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.model.UserAccount
+import com.bloom.data.fake.FakePlaceRepository
 import com.bloom.data.repository.AuthRepository
 import com.bloom.data.repository.FavoriteRepository
 import com.bloom.feature.favorites.FavoritesViewModel
@@ -62,6 +63,8 @@ class FavoritesViewModelTest {
             renamed += favoriteId to alias
             return if (fail) Result.failure(IOException("offline")) else Result.success(Unit)
         }
+        override suspend fun replacePlace(favoriteId: String, place: Place, condition: PlaceSearchCondition): Result<Unit> =
+            error("사용 안 함")
         override suspend fun delete(favoriteId: String): Result<Unit> {
             deleted += favoriteId
             return if (fail) Result.failure(IllegalStateException()) else Result.success(Unit)
@@ -71,7 +74,7 @@ class FavoritesViewModelTest {
     @Test
     fun `첫 목록을 받기 전에는 불러오는 중이고 0건이면 비어 있음이다`() = runTest(dispatcher) {
         val repo = FakeFavorites()
-        val vm = FavoritesViewModel(SignedIn, repo, flowOf(true))
+        val vm = FavoritesViewModel(SignedIn, repo, FakePlaceRepository(), flowOf(true))
         backgroundScope.launch { vm.favorites.collect {} }
         advanceUntilIdle()
         assertEquals(UiState.Loading, vm.favorites.value)
@@ -88,7 +91,7 @@ class FavoritesViewModelTest {
     @Test
     fun `별칭 수정에 실패하면 안내를 띄우고 다시 시도하면 같은 값으로 다시 수정한다`() = runTest(dispatcher) {
         val repo = FakeFavorites()
-        val vm = FavoritesViewModel(SignedIn, repo, flowOf(true))
+        val vm = FavoritesViewModel(SignedIn, repo, FakePlaceRepository(), flowOf(true))
 
         vm.startEdit(school)
         vm.rename(school, "  학교 정문  ")
@@ -110,7 +113,7 @@ class FavoritesViewModelTest {
     @Test
     fun `삭제 확인 후 삭제하고 실패하면 다시 시도할 수 있다`() = runTest(dispatcher) {
         val repo = FakeFavorites()
-        val vm = FavoritesViewModel(SignedIn, repo, flowOf(true))
+        val vm = FavoritesViewModel(SignedIn, repo, FakePlaceRepository(), flowOf(true))
 
         vm.startDelete(school)
         assertEquals(school, vm.deleting.value)
@@ -128,7 +131,7 @@ class FavoritesViewModelTest {
 
     @Test
     fun `연결 상태를 그대로 전달한다`() = runTest(dispatcher) {
-        val vm = FavoritesViewModel(SignedIn, FakeFavorites(), flowOf(false))
+        val vm = FavoritesViewModel(SignedIn, FakeFavorites(), FakePlaceRepository(), flowOf(false))
         backgroundScope.launch { vm.isOnline.collect {} }
         advanceUntilIdle()
         assertEquals(false, vm.isOnline.value)

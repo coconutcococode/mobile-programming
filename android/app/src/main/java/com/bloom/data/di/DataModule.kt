@@ -4,10 +4,10 @@ import android.content.Context
 import com.bloom.BuildConfig
 import com.bloom.core.network.AuthTokenProvider
 import com.bloom.data.fake.FakeAuthRepository
-import com.bloom.data.fake.FakeFavoriteRepository
 import com.bloom.data.fake.FakePlaceRepository
 import com.bloom.data.fake.FakeRouteRepository
 import com.bloom.data.fake.FakeTransitRepository
+import com.bloom.data.local.RoomFavoriteRepository
 import com.bloom.data.local.RoomRecentDestinationRepository
 import com.bloom.data.remote.FirebaseAuthRepository
 import com.bloom.data.remote.RemotePlaceRepository
@@ -39,7 +39,7 @@ import javax.inject.Singleton
 abstract class DataModule {
 
     @Binds
-    abstract fun bindFavoriteRepository(impl: FakeFavoriteRepository): FavoriteRepository
+    abstract fun bindFavoriteRepository(impl: RoomFavoriteRepository): FavoriteRepository
 
     @Binds
     abstract fun bindRecentDestinationRepository(impl: RoomRecentDestinationRepository): RecentDestinationRepository

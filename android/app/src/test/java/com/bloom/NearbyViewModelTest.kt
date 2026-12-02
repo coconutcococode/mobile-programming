@@ -69,6 +69,7 @@ class NearbyViewModelTest {
         }
         override suspend fun rename(favoriteId: String, alias: String) = Result.success(Unit)
         override suspend fun delete(favoriteId: String) = Result.success(Unit)
+        override suspend fun replacePlace(favoriteId: String, place: Place, condition: PlaceSearchCondition) = Result.success(Unit)
     }
 
     @Test

@@ -22,28 +22,40 @@ import javax.inject.Singleton
  * 장소 다시 찾기: 방금 보여 준 검색 · 주변 결과 → 검색어가 있으면 상세(P02) → 카테고리 + 중심이 있으면 같은 주변 조회에서 같은 ID
  */
 @Singleton
-class RemotePlaceRepository @Inject constructor(
+class RemotePlaceRepository internal constructor(
     private val api: BloomApi,
     private val fake: FakePlaceRepository,
+    private val now: () -> Long,
 ) : PlaceRepository {
+
+    /** Hilt 가 쓰는 생성자. 단위 테스트는 시간을 직접 정하는 생성자를 씀 */
+    @Inject constructor(api: BloomApi, fake: FakePlaceRepository) : this(api, fake, System::currentTimeMillis)
 
     /**
      * 마지막 검색 결과와 주변 결과(메모리만, NFR-11). 결과를 고르면 경로 후보 화면이 장소 ID 로 다시 찾으므로 여기서 꺼냄.
      * 검색과 주변을 따로 두어 한쪽을 새로 불러도 다른 화면에 보이는 결과는 계속 찾을 수 있음. 새로 부를 때마다 통째로 바꿈
      */
     @Volatile
-    private var lastSearch: Map<String, Place> = emptyMap()
+    private var lastSearch: Shown = Shown()
 
     @Volatile
-    private var lastNearby: Map<String, Place> = emptyMap()
+    private var lastNearby: Shown = Shown()
+
+    /** 화면에 보여 준 결과와 받은 시각 */
+    private class Shown(val places: Map<String, Place> = emptyMap(), val atMillis: Long = 0)
+
+    /** 방금 보여 준 결과에서 고른 장소만 재사용(이 시간이 지나면 즐겨찾기 등은 서버에 다시 확인) */
+    private fun Shown.recent(placeId: String): Place? =
+        places[placeId]?.takeIf { now() - atMillis <= SHOWN_REUSE_MILLIS }
 
     override suspend fun search(query: String, near: LatLng?): Result<List<Place>> =
         load { api.searchPlaces(query.trim(), near?.latitude, near?.longitude) }
-            .onSuccess { places -> lastSearch = places.associateBy { it.id } }
+            .onSuccess { places -> lastSearch = Shown(places.associateBy { it.id }, now()) }
 
     override suspend fun findPlace(placeId: String, condition: PlaceSearchCondition): Result<Place> {
-        // 방금 보여 준 결과에서 고른 장소는 서버에 다시 묻지 않음(같은 화면 흐름, 호출량 절약)
-        (lastSearch[placeId] ?: lastNearby[placeId])?.let { return Result.success(it) }
+        // 방금(SHOWN_REUSE_MILLIS 안) 보여 준 검색 · 주변 결과에서 고른 장소는 서버에 다시 묻지 않음(결과를 고르고 경로 후보로 가는 흐름).
+        // 그보다 오래됐거나 결과에 없던 장소(즐겨찾기, 최근 목적지)는 서버에 확인해야 장소 변경(S-07-4)을 알 수 있음
+        (lastSearch.recent(placeId) ?: lastNearby.recent(placeId))?.let { return Result.success(it) }
         val query = condition.query
         val category = condition.category
         val center = condition.center
@@ -61,7 +73,7 @@ class RemotePlaceRepository @Inject constructor(
 
     override suspend fun nearby(center: LatLng, category: PlaceCategory): Result<List<Place>> =
         load { nearbyRequest(center, category) }
-            .onSuccess { places -> lastNearby = places.associateBy { it.id } }
+            .onSuccess { places -> lastNearby = Shown(places.associateBy { it.id }, now()) }
 
     private suspend fun nearbyRequest(center: LatLng, category: PlaceCategory) =
         api.nearbyPlaces(NearbyRequestDto(LocationDto(center.latitude, center.longitude), category.name, sort = "DISTANCE"))
@@ -79,3 +91,6 @@ class RemotePlaceRepository @Inject constructor(
         Result.failure(e)
     }
 }
+
+/** 검색 · 주변 결과를 다시 묻지 않고 쓰는 시간. 결과를 보고 고른 뒤 경로 후보 화면을 여는 데 충분한 1분 */
+private const val SHOWN_REUSE_MILLIS = 60_000L
