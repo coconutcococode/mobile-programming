@@ -61,14 +61,15 @@ interface FavoriteDao {
     @Query("SELECT * FROM favorites WHERE accountUid = :accountUid AND placeId = :placeId LIMIT 1")
     suspend fun find(accountUid: String, placeId: String): FavoriteEntity?
 
-    @Query("SELECT * FROM favorites WHERE id = :id")
-    suspend fun get(id: String): FavoriteEntity?
+    @Query("SELECT * FROM favorites WHERE accountUid = :accountUid AND id = :id")
+    suspend fun get(accountUid: String, id: String): FavoriteEntity?
 
     @Query("SELECT COUNT(*) FROM favorites WHERE accountUid = :accountUid")
     suspend fun count(accountUid: String): Int
 
-    @Query("DELETE FROM favorites WHERE id = :id")
-    suspend fun delete(id: String)
+    /** 지운 줄 수. 다른 계정 항목이면 0 */
+    @Query("DELETE FROM favorites WHERE accountUid = :accountUid AND id = :id")
+    suspend fun delete(accountUid: String, id: String): Int
 
     @Query("DELETE FROM favorites WHERE accountUid = :accountUid")
     suspend fun clearAccount(accountUid: String)

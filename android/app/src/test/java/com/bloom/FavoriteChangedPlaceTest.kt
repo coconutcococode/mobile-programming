@@ -14,6 +14,7 @@ import com.bloom.data.repository.AuthRepository
 import com.bloom.data.repository.FavoriteRepository
 import com.bloom.data.repository.PlaceRepository
 import com.bloom.feature.favorites.FavoritesViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +32,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
 /** 즐겨찾기를 누르면 재검색 조건으로 다시 찾고, 같은 장소가 없으면 장소 정보 변경(S-07-4)에서 다시 고름 */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -58,17 +60,21 @@ class FavoriteChangedPlaceTest {
     }
 
     /** [found] 에 있는 장소 ID 만 다시 찾아지고, 검색 · 주변은 [newStore] 를 돌려주며 요청을 기록 */
-    private inner class Places(private val found: Set<String>) : PlaceRepository {
+    private inner class Places(private val found: Set<String>, private val gate: CompletableDeferred<Unit>? = null) : PlaceRepository {
         val searches = mutableListOf<String>()
         val nearbys = mutableListOf<Pair<LatLng, PlaceCategory>>()
-        override suspend fun search(query: String, near: LatLng?) = Result.success(listOf(newStore)).also { searches += query }
+        override suspend fun search(query: String, near: LatLng?): Result<List<Place>> {
+            searches += query
+            gate?.await()
+            return Result.success(listOf(newStore))
+        }
         override suspend fun findPlace(placeId: String, condition: PlaceSearchCondition): Result<Place> =
             if (placeId in found) Result.success(SamplePlaces.School) else Result.failure(PlaceNotFoundException())
         override suspend fun nearby(center: LatLng, category: PlaceCategory) =
             Result.success(listOf(newStore)).also { nearbys += center to category }
     }
 
-    private class Favorites : FavoriteRepository {
+    private class Favorites(var fail: Boolean = false) : FavoriteRepository {
         val replaced = mutableListOf<Pair<String, String>>()
         override fun observeFavorites(): Flow<List<Favorite>> = flowOf(emptyList())
         override suspend fun add(place: Place, alias: String, condition: PlaceSearchCondition): Result<Favorite> = error("사용 안 함")
@@ -76,7 +82,7 @@ class FavoriteChangedPlaceTest {
         override suspend fun delete(favoriteId: String) = Result.success(Unit)
         override suspend fun replacePlace(favoriteId: String, place: Place, condition: PlaceSearchCondition): Result<Unit> {
             replaced += favoriteId to place.id
-            return Result.success(Unit)
+            return if (fail) Result.failure(IOException("offline")) else Result.success(Unit)
         }
     }
 
@@ -118,5 +124,38 @@ class FavoriteChangedPlaceTest {
 
         assertEquals(listOf(LatLng(37.566, 126.978) to PlaceCategory.CAFE), places.nearbys)
         assertEquals(UiState.Success(listOf(newStore)), vm.changed.value?.candidates)
+    }
+
+    @Test
+    fun `다시 검색하는 동안 창을 닫으면 검색이 끝나도 창이 다시 열리지 않는다`() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val vm = FavoritesViewModel(SignedIn, Favorites(), Places(found = emptySet(), gate = gate), flowOf(true))
+        vm.open(byQuery)
+        advanceUntilIdle()
+        assertEquals(UiState.Loading, vm.changed.value?.candidates)
+
+        vm.dismissChanged()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertNull(vm.changed.value)
+    }
+
+    @Test
+    fun `다시 고른 장소 저장에 실패해도 이동하고 다시 시도하면 같은 장소로 다시 저장한다`() = runTest(dispatcher) {
+        val favorites = Favorites(fail = true)
+        val vm = FavoritesViewModel(SignedIn, favorites, Places(found = emptySet()), flowOf(true))
+        vm.open(byQuery)
+        advanceUntilIdle()
+        vm.pickChanged(newStore)
+        advanceUntilIdle()
+        assertEquals("kakao-2", vm.openRoute.first().placeId)
+
+        favorites.fail = false
+        vm.actionError.value!!.retry()
+        advanceUntilIdle()
+
+        assertEquals(listOf("f1" to "kakao-2", "f1" to "kakao-2"), favorites.replaced)
+        assertNull(vm.actionError.value)
     }
 }

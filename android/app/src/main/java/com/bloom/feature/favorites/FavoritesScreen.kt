@@ -204,7 +204,10 @@ class FavoritesViewModel internal constructor(
         }
     }
 
-    /** 저장할 때와 같은 조건(검색어 또는 카테고리 + 중심)으로 다시 검색한 결과를 보여 줌 */
+    /**
+     * 저장할 때와 같은 조건(검색어 또는 카테고리 + 중심)으로 다시 검색한 결과를 보여 줌.
+     * 검색 중에 창을 닫았으면 결과를 버림(닫은 창이 다시 열리지 않게)
+     */
     private suspend fun showChanged(favorite: Favorite) {
         _changed.value = ChangedPlace(favorite, UiState.Loading)
         val condition = favorite.searchCondition
@@ -216,6 +219,7 @@ class FavoritesViewModel internal constructor(
             category != null && center != null -> placeRepository.nearby(center, category)
             else -> Result.success(emptyList())
         }
+        if (_changed.value?.favorite?.id != favorite.id) return
         _changed.value = ChangedPlace(
             favorite,
             result.fold(
@@ -230,17 +234,26 @@ class FavoritesViewModel internal constructor(
         viewModelScope.launch { showChanged(favorite) }
     }
 
-    /** 다시 고른 장소로 즐겨찾기를 바꾼 뒤 경로 후보로 이동. 저장에 실패해도 이동은 함(안내만) */
+    /** 다시 고른 장소로 즐겨찾기를 바꾼 뒤 경로 후보로 이동. 저장에 실패해도 이동은 함(안내 + 다시 시도) */
     fun pickChanged(place: Place) {
         val favorite = _changed.value?.favorite ?: return
         _changed.value = null
         viewModelScope.launch {
-            val condition = favorite.searchCondition
-            favoriteRepository.replacePlace(favorite.id, place, condition).onFailure {
-                _actionError.value = FavoriteActionError("다시 고른 장소를 저장하지 못했어요", it.toAppError().toUserMessage()) { pickChanged(place) }
-            }
+            savePicked(favorite, place)
             _openRoute.send(favorite.copy(placeId = place.id))
         }
+    }
+
+    /** 창이 닫힌 뒤에도 '다시 시도'로 같은 즐겨찾기 · 장소를 다시 저장할 수 있게 둘 다 기억 */
+    private suspend fun savePicked(favorite: Favorite, place: Place) {
+        favoriteRepository.replacePlace(favorite.id, place, favorite.searchCondition).fold(
+            onSuccess = { _actionError.value = null },
+            onFailure = {
+                _actionError.value = FavoriteActionError("다시 고른 장소를 저장하지 못했어요", it.toAppError().toUserMessage()) {
+                    viewModelScope.launch { savePicked(favorite, place) }
+                }
+            },
+        )
     }
 
     fun dismissChanged() {

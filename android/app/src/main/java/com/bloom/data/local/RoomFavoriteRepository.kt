@@ -37,7 +37,7 @@ class RoomFavoriteRepository @Inject constructor(
     }
 
     override suspend fun add(place: Place, alias: String, condition: PlaceSearchCondition): Result<Favorite> = call {
-        val uid = authRepository.currentUser.value?.uid ?: throw IllegalStateException("로그인이 필요해요")
+        val uid = signedInUid()
         // 같은 장소를 다시 저장하면 새로 만들지 않고 기존 항목(서버 즐겨찾기 저장과 같은 규칙)
         dao.find(uid, place.id)?.let { return@call it.toFavorite() }
         check(dao.count(uid) < FavoriteLimits.MAX_COUNT) { "즐겨찾기는 ${FavoriteLimits.MAX_COUNT}개까지 저장할 수 있어요" }
@@ -59,7 +59,9 @@ class RoomFavoriteRepository @Inject constructor(
 
     override suspend fun rename(favoriteId: String, alias: String): Result<Unit> = update(favoriteId) { it.copy(alias = alias) }
 
-    override suspend fun delete(favoriteId: String): Result<Unit> = call { dao.delete(favoriteId) }
+    override suspend fun delete(favoriteId: String): Result<Unit> = call {
+        if (dao.delete(signedInUid(), favoriteId) == 0) throw NoSuchElementException("즐겨찾기가 없음")
+    }
 
     override suspend fun replacePlace(favoriteId: String, place: Place, condition: PlaceSearchCondition): Result<Unit> {
         val stored = condition.forStorage()
@@ -74,10 +76,13 @@ class RoomFavoriteRepository @Inject constructor(
         }
     }
 
+    /** 지금 로그인한 계정의 항목만 바꿈. 계정을 바꾼 뒤 남은 '다시 시도'가 다른 계정 항목을 건드리지 않게 */
     private suspend fun update(favoriteId: String, change: (FavoriteEntity) -> FavoriteEntity): Result<Unit> = call {
-        val entity = dao.get(favoriteId) ?: throw NoSuchElementException("즐겨찾기가 없음")
+        val entity = dao.get(signedInUid(), favoriteId) ?: throw NoSuchElementException("즐겨찾기가 없음")
         dao.upsert(change(entity).copy(updatedAtMillis = System.currentTimeMillis()))
     }
+
+    private fun signedInUid(): String = authRepository.currentUser.value?.uid ?: throw IllegalStateException("로그인이 필요해요")
 
     /** DB 오류를 Result 로 감쌈. 취소(CancellationException)는 실패로 바꾸지 않고 그대로 전달 */
     private suspend fun <T> call(block: suspend () -> T): Result<T> = try {
