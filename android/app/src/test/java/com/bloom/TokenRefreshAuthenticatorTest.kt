@@ -13,7 +13,7 @@ import org.junit.Test
 class TokenRefreshAuthenticatorTest {
 
     private fun unauthorized(authorization: String?, prior: Response? = null, code: Int = 401): Response {
-        val request = Request.Builder().url("http://localhost/gmp/v1/places/search?query=a")
+        val request = Request.Builder().url("http://localhost/gmp/v1/me/favorites")
             .apply { if (authorization != null) header("Authorization", authorization) }
             .build()
         return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("status")

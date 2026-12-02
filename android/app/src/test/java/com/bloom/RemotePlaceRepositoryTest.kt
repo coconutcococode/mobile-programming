@@ -7,10 +7,14 @@ import com.bloom.core.model.PlaceSearchCondition
 import com.bloom.core.network.BloomApi
 import com.bloom.core.network.NetworkModule
 import com.bloom.core.network.dto.ApiResponse
+import com.bloom.core.network.dto.FavoriteListDto
+import com.bloom.core.network.dto.FavoriteSaveDto
 import com.bloom.core.network.dto.LocationDto
 import com.bloom.core.network.dto.NearbyRequestDto
 import com.bloom.core.network.dto.PlaceDetailDto
 import com.bloom.core.network.dto.PlaceListDto
+import com.bloom.core.network.dto.SavedFavoriteDto
+import com.bloom.core.network.dto.TokenExchangeDto
 import com.bloom.core.network.toAppError
 import com.bloom.data.fake.FakePlaceRepository
 import com.bloom.data.fake.SamplePlaces
@@ -47,6 +51,9 @@ class RemotePlaceRepositoryTest {
             requests += Triple(query, latitude, longitude)
             return json.decodeFromString(body)
         }
+        override suspend fun exchangeGoogleToken(firebaseBearer: String): ApiResponse<TokenExchangeDto> = error("사용 안 함")
+        override suspend fun favorites(): ApiResponse<FavoriteListDto> = error("사용 안 함")
+        override suspend fun saveFavorite(body: FavoriteSaveDto): ApiResponse<SavedFavoriteDto> = error("사용 안 함")
         override suspend fun nearbyPlaces(body: NearbyRequestDto): ApiResponse<PlaceListDto> {
             nearbyBodies += body
             return json.decodeFromString(this.body)

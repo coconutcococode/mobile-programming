@@ -55,6 +55,9 @@ internal fun AuthTokenProvider.tokenBefore(forceRefresh: Boolean, deadline: Call
  */
 internal fun redactQuery(logLine: String): String = logLine.replace(Regex("\\?[^\\s]*"), "")
 
+/** 회원 API(gmp/v1/me/...)만 Bloom 토큰이 필요. 공개 API(장소, 경로, 교통)는 토큰을 기다리지 않고 바로 보냄 */
+internal fun Request.isMemberApi(): Boolean = url.encodedPath.startsWith("/gmp/v1/me/")
+
 /**
  * 토큰이 있으면 `Authorization: Bearer <Firebase ID Token>` 헤더를 붙인다.
  * 요청 시작 시각 + [timeoutMillis] 를 마감으로 요청에 붙여 둠(앱 인터셉터는 요청마다 한 번, 401 재요청보다 먼저 실행)
@@ -64,6 +67,7 @@ class AuthInterceptor(
     private val timeoutMillis: Long = NetworkModule.SERVER_TIMEOUT_SECONDS * 1_000,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
+        if (!chain.request().isMemberApi()) return chain.proceed(chain.request())
         val deadline = CallDeadline(System.nanoTime() + timeoutMillis * 1_000_000)
         val token = tokenProvider.tokenBefore(forceRefresh = false, deadline)
         val request = chain.request().newBuilder()
@@ -84,6 +88,8 @@ class TokenRefreshAuthenticator(
     private val timeoutMillis: Long = NetworkModule.SERVER_TIMEOUT_SECONDS * 1_000,
 ) : Authenticator {
     override fun authenticate(route: Route?, response: Response): Request? {
+        // A01(토큰 교환) 자체의 401 은 다시 교환하지 않음(무한 반복 방지)
+        if (!response.request.isMemberApi()) return null
         val sent = response.request.header("Authorization") ?: return null
         // 이미 401 로 한 번 다시 보낸 요청이면 반복하지 않음. priorResponse 에는 리다이렉트(3xx)도 들어 있어 401 만 셈
         if (generateSequence(response.priorResponse) { it.priorResponse }.any { it.code == 401 }) return null

@@ -51,9 +51,9 @@ class NetworkSafetyTest {
     @After
     fun stopServer() = server.stop(0)
 
-    private fun call(tokens: AuthTokenProvider): Pair<Long, Result<Int>> {
+    private fun call(path: String = "/gmp/v1/me/favorites", tokens: AuthTokenProvider): Pair<Long, Result<Int>> {
         val client = NetworkModule.bloomOkHttpClient(tokens, timeoutMillis, debugLog = false)
-        val request = Request.Builder().url("http://127.0.0.1:${server.address.port}/gmp/v1/places/search").build()
+        val request = Request.Builder().url("http://127.0.0.1:${server.address.port}$path").build()
         val started = System.nanoTime()
         val result = try {
             Result.success(client.newCall(request).execute().use { it.code })
@@ -69,7 +69,7 @@ class NetworkSafetyTest {
         // 처음 토큰은 바로 주고, 401 뒤 새 토큰은 끝없이 기다리게 함
         val tokens = AuthTokenProvider { force -> if (force) awaitCancellation() else "old" }
 
-        val (elapsed, result) = call(tokens)
+        val (elapsed, result) = call(tokens = tokens)
 
         assertEquals(AppError.Timeout, result.exceptionOrNull()?.toAppError() ?: fail("시간 초과가 나야 함"))
         assertTrue("걸린 시간 ${elapsed}ms", elapsed < timeoutMillis + 400)
@@ -102,5 +102,13 @@ class NetworkSafetyTest {
             "<-- 200 OK http://10.0.2.2:3000/gmp/v1/places/8121 (152ms, 366-byte body)",
             redactQuery("<-- 200 OK http://10.0.2.2:3000/gmp/v1/places/8121?query=x (152ms, 366-byte body)"),
         )
+    }
+
+    @Test
+    fun `공개 API 는 토큰을 기다리지 않고 토큰 없이 보낸다`() {
+        val (elapsed, _) = call(path = "/gmp/v1/places/search") { awaitCancellation() }
+
+        assertEquals(listOf<String?>(null), receivedAuth.toList())
+        assertTrue("걸린 시간 ${elapsed}ms", elapsed < timeoutMillis)
     }
 }
