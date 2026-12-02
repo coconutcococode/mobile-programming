@@ -329,6 +329,15 @@ class RemoteRouteTransitTest {
         api.arrivalBodiesByRoute["171"] = "FAIL"
         api.arrivalBodiesByRoute["710"] = "FAIL"
         assertTrue(transit("2026-12-01T14:00:20+09:00").arrivals(multiBusSegment).isFailure)
+
+        // 일시적 실패와 대조 실패만 섞이면 미제공으로 끝내지 않고 실패로 돌려 30초 뒤 다시 조회하게 한다
+        api.arrivalBodiesByRoute["710"] = """{"success":true,"data":{"status":"MATCH_FAILED","source":null,"baseTime":null,"arrivals":[]}}"""
+        assertTrue(transit("2026-12-01T14:00:20+09:00").arrivals(multiBusSegment).isFailure)
+
+        // 모든 버스가 답했는데 전부 미제공이면 그 상태로 끝낸다
+        api.arrivalBody = """{"success":true,"data":{"status":"MATCH_FAILED","source":null,"baseTime":null,"arrivals":[]}}"""
+        api.arrivalBodiesByRoute.clear()
+        assertEquals(ArrivalStatus.MATCH_FAILED, transit("2026-12-01T14:00:20+09:00").arrivals(multiBusSegment).getOrThrow().status)
     }
 
     @Test
