@@ -37,6 +37,17 @@ data class Segment(
     /** 하차 지점(도보는 도착 지점). 승하차 좌표가 없으면 경로선 끝 점 */
     val alightingPoint: LatLng? get() = endLocation ?: path.lastOrNull()
 
+    /**
+     * 버스 여러 대가 묶인 구간("272 · 171 · 710")에서 고를 수 있는 버스 번호(구간 이름 순서).
+     * 버스 하나인 구간이나 지하철 · 도보는 빈 목록
+     */
+    val routeChoices: List<String>
+        get() = if (mode != TransitMode.BUS) {
+            emptyList()
+        } else {
+            label.split('·').map { it.trim() }.filter { it.isNotEmpty() }.distinct().takeIf { it.size > 1 }.orEmpty()
+        }
+
     /** "홍대입구 방면". 방면을 모르면 도착 정류장·역 이름으로 대신한다 */
     val directionText: String get() = (directionLabel ?: endName).let { if (it.endsWith("방면")) it else "$it 방면" }
 }

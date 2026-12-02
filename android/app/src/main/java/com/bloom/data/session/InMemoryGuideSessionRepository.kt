@@ -5,6 +5,8 @@ import com.bloom.core.guide.GuideEngine
 import com.bloom.core.guide.GuideProgress
 import com.bloom.core.model.ArrivalState
 import com.bloom.core.model.GuideSession
+import com.bloom.core.model.GuideStep
+import com.bloom.core.model.GuideStepType
 import com.bloom.core.model.LatLng
 import com.bloom.core.model.LocationFix
 import com.bloom.core.model.RouteCandidate
@@ -40,9 +42,17 @@ class InMemoryGuideSessionRepository @Inject constructor(
     /** 안내를 시작·종료할 때마다 1씩 올린다. 재탐색 검색 중에 안내가 바뀌었는지 알아보는 데 쓴다. */
     private var generation = 0L
 
+    /** 승차 대기 단계 번호 → 그 단계에서 '승차'를 누를 때 고른 버스. 단계 이름을 고른 버스로 바꿔 보여 준다 */
+    private val boardedRoutes = mutableMapOf<Int, String>()
+
+    /** 지금 승차 대기 단계에서 고른 버스(단계 번호와 함께). 다른 단계로 가면 쓰지 않는다 */
+    private var selection: Pair<Int, String>? = null
+
     override fun start(route: RouteCandidate) = synchronized(lock) {
         // 새 경로로 재탐색하면 기존 안내 데이터를 교체한다.
         generation++
+        boardedRoutes.clear()
+        selection = null
         val newEngine = GuideEngine(route.toGuideSteps(), route.destination.location)
         engine = newEngine
         publish(route, newEngine, newEngine.start(clock.now()), arrival = null)
@@ -52,7 +62,19 @@ class InMemoryGuideSessionRepository @Inject constructor(
 
     override fun onTick() = update { e, p -> e.onTick(p, clock.now()) }
 
-    override fun board() = update { e, p -> e.onBoardPressed(p, clock.now()) }
+    override fun selectRoute(label: String) = synchronized(lock) {
+        val current = _session.value ?: return@synchronized
+        if (label !in current.routeChoices) return@synchronized
+        selection = current.currentStepIndex to label
+        update { _, p -> p }
+    }
+
+    override fun board() = synchronized(lock) {
+        val current = _session.value
+        val chosen = selection?.takeIf { (index, _) -> index == current?.currentStepIndex }?.second
+        if (current != null && chosen != null && current.routeChoices.isNotEmpty()) boardedRoutes[current.currentStepIndex] = chosen
+        update { e, p -> e.onBoardPressed(p, clock.now()) }
+    }
 
     override fun alight() = update { e, p -> e.onAlightPressed(p, clock.now()) }
 
@@ -92,6 +114,8 @@ class InMemoryGuideSessionRepository @Inject constructor(
         generation++
         engine = null
         progress = null
+        boardedRoutes.clear()
+        selection = null
         _session.value = null
         routeRepository.clearCandidates()
     }
@@ -107,9 +131,10 @@ class InMemoryGuideSessionRepository @Inject constructor(
     private fun publish(route: RouteCandidate, e: GuideEngine, p: GuideProgress, arrival: ArrivalState?) {
         progress = p
         val now = clock.now()
+        val steps = e.steps.withBoardedRoutes()
         _session.value = GuideSession(
             route = route,
-            steps = e.steps,
+            steps = steps,
             currentStepIndex = p.stepIndex,
             arrival = arrival,
             isOffRoute = p.isOffRoute,
@@ -119,6 +144,24 @@ class InMemoryGuideSessionRepository @Inject constructor(
             isAtAlightingStation = e.isAtAlightingStation(p, now),
             locationIntervalMillis = e.locationIntervalMillis(p),
             guideId = generation,
+            selectedRoute = selectedRoute(steps, p.stepIndex),
         )
+    }
+
+    /** 승차 대기 화면에 보여 줄 고른 버스: 이번에 고른 버스, 없으면 전에 이 단계에서 타고 간 버스(뒤로 돌아온 경우) */
+    private fun selectedRoute(steps: List<GuideStep>, stepIndex: Int): String? {
+        val step = steps[stepIndex]
+        if (step.type != GuideStepType.WAIT_BOARDING || step.segment?.routeChoices.isNullOrEmpty()) return null
+        return selection?.takeIf { it.first == stepIndex }?.second ?: boardedRoutes[stepIndex]
+    }
+
+    /** 버스 여러 대 구간에서 탄 버스를 골랐으면 그 구간 단계 이름의 "272 · 171 · 710"을 고른 버스로 바꾼다 */
+    private fun List<GuideStep>.withBoardedRoutes(): List<GuideStep> {
+        if (boardedRoutes.isEmpty()) return this
+        val boardedSegments = boardedRoutes.mapNotNull { (index, label) -> getOrNull(index)?.segment?.let { it to label } }
+        return map { step ->
+            val label = boardedSegments.firstOrNull { (segment, _) -> segment === step.segment }?.second ?: return@map step
+            step.copy(title = step.title.replace(step.segment!!.label, label))
+        }
     }
 }

@@ -48,12 +48,7 @@ object GuideNotification {
 
     fun build(context: Context, session: GuideSession?): Notification {
         // 알림을 누르면 잠금을 풀지 않고 잠금화면 위에 안내 화면(S-05)이 뜬다. 거기서 위로 밀면 잠금 해제 후 S-04
-        val openLockScreen = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, GuideLockScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+        val openLockScreen = lockScreenIntent(context)
         val content = session?.let(::content)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_guide)
@@ -91,6 +86,9 @@ object GuideNotification {
         /** 채운 버튼(첫 단계 버튼), 테두리 버튼(둘째 단계 버튼). 없으면 null. '종료'는 항상 */
         val primaryAction: Pair<String, String>?,
         val secondaryAction: Pair<String, String>?,
+        /** 버스 여러 대 구간의 승차 대기면 버스별 카드(잠금화면 안내 화면에서 고름). 아니면 null */
+        val routeChoices: RouteChoiceSection? = null,
+        val selectedRoute: String? = null,
     )
 
     internal fun content(session: GuideSession): Content {
@@ -105,6 +103,8 @@ object GuideNotification {
             header = "도착 예정 ${session.route.arrivalTime} · ${session.currentStepIndex + 1} / ${session.steps.size}단계",
             primaryAction = actions.getOrNull(0),
             secondaryAction = actions.getOrNull(1),
+            routeChoices = routeChoiceSection(session),
+            selectedRoute = session.selectedRoute,
         )
     }
 
@@ -135,8 +135,19 @@ object GuideNotification {
         }
         setViewVisibility(viewId, View.VISIBLE)
         setTextViewText(viewId, action.first)
-        setOnClickPendingIntent(viewId, serviceIntent(context, action.second))
+        setOnClickPendingIntent(viewId, if (action.second == ACTION_CHOOSE_ROUTE) lockScreenIntent(context) else serviceIntent(context, action.second))
     }
+
+    /** 잠금화면 안내 화면(S-05) 열기: 알림을 누를 때, 알림에서 '버스 고르기'를 누를 때 */
+    private fun lockScreenIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        context,
+        0,
+        Intent(context, GuideLockScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** 알림의 '버스 고르기': 서비스가 아니라 잠금화면 안내 화면을 연다 */
+    internal const val ACTION_CHOOSE_ROUTE = "com.bloom.guide.CHOOSE_ROUTE"
 
     /** 알림 본문: 단계 안내 + 실시간 도착 정보(FR-03, 승차 전 단계에서만). */
     internal fun contentText(session: GuideSession): String =
@@ -162,7 +173,9 @@ object GuideNotification {
     internal fun stepActions(session: GuideSession): List<Pair<String, String>> = buildList {
         if (session.isOffRoute) add("재탐색" to GuideService.ACTION_REROUTE)
         when (session.currentStep.type) {
-            GuideStepType.WAIT_BOARDING -> add("승차" to GuideService.ACTION_BOARD)
+            // 버스 여러 대 구간은 탈 버스를 골라야 승차할 수 있다. 알림에서는 고를 수 없어 잠금화면 안내 화면을 연다(#82)
+            GuideStepType.WAIT_BOARDING ->
+                add(if (session.needsRouteChoice) "버스 고르기" to ACTION_CHOOSE_ROUTE else "승차" to GuideService.ACTION_BOARD)
             GuideStepType.WAIT_ALIGHTING -> add("하차 완료" to GuideService.ACTION_ALIGHT)
             else -> Unit
         }

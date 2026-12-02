@@ -56,8 +56,10 @@ fun primaryAction(session: GuideSession): GuidePrimaryAction = when {
 /** 주 버튼 위 한 줄 설명. */
 fun primaryHint(session: GuideSession): String? = when (primaryAction(session)) {
     GuidePrimaryAction.REROUTE -> "지금 위치에서 경로를 다시 찾아요"
-    GuidePrimaryAction.BOARD -> when (session.currentStep.segment?.mode) {
-        TransitMode.BUS -> "버스에 탔다면 눌러 주세요"
+    GuidePrimaryAction.BOARD -> when {
+        session.needsRouteChoice -> "탈 버스를 먼저 골라 주세요"
+        session.selectedRoute != null -> "${session.selectedRoute} 버스에 탔다면 눌러 주세요"
+        session.currentStep.segment?.mode == TransitMode.BUS -> "버스에 탔다면 눌러 주세요"
         else -> "열차에 탔다면 눌러 주세요"
     }
     GuidePrimaryAction.ALIGHT -> "내렸다면 눌러 주세요"
@@ -286,4 +288,63 @@ private fun StringBuilder.appendSingle(info: ArrivalInfo) {
         }
     }
     info.secondMinutes?.let { append(" · 다음 ${info.minutesFor(it)}") }
+}
+
+/**
+ * 버스 여러 대 구간의 승차 대기: 탈 버스를 고르는 카드들(#82).
+ * @param baseTime 제목 오른쪽 작은 글씨("14:02 기준", "연결 끊김 · 14:02 기준"). 도착 정보가 없으면 null
+ * @param choices 버스별 카드. 도착 정보가 있으면 먼저 오는 순, 도착 예정 없는 버스와 정보 없는 버스는 뒤(구간 이름 순서)
+ * @param showRetry 도착 정보 조회가 연달아 실패했을 때 [다시 시도]
+ * @param source 도착 정보 출처(NFR-12)
+ */
+data class RouteChoiceSection(
+    val baseTime: String?,
+    val choices: List<RouteChoiceText>,
+    val showRetry: Boolean = false,
+    val dimmed: Boolean = false,
+    val source: String? = null,
+)
+
+/** 버스 카드 하나: 버스 번호와 그 버스의 도착 정보 한 줄. [arrival] 이 null 이면 아직 승차 지점에서 멀어 조회 전 */
+data class RouteChoiceText(val label: String, val arrival: String?)
+
+fun routeChoiceSection(session: GuideSession): RouteChoiceSection? {
+    val labels = session.routeChoices.takeIf { it.isNotEmpty() } ?: return null
+    val state = session.arrival
+    val info = when (state) {
+        is ArrivalState.Live -> state.info
+        is ArrivalState.Offline -> state.last
+        else -> null
+    }
+    // 도착 정보가 있는 버스는 받은 순서(먼저 오는 순), 나머지는 구간 이름 순서
+    val ordered = info?.routes?.map { it.label }?.filter { it in labels }.orEmpty().let { known -> known + (labels - known.toSet()) }
+    val choices = ordered.map { label ->
+        val text = when (state) {
+            null -> null
+            ArrivalState.Loading -> "도착 정보 확인 중…"
+            is ArrivalState.Live, is ArrivalState.Offline -> info?.routeArrivalText(label) ?: "실시간 정보 없음"
+            is ArrivalState.Unavailable, is ArrivalState.Failed -> "실시간 정보 없음"
+        }
+        RouteChoiceText(label, text)
+    }
+    return RouteChoiceSection(
+        baseTime = when (state) {
+            is ArrivalState.Live -> "${state.info.baseTimeText()} 기준"
+            is ArrivalState.Offline -> state.last?.let { "연결 끊김 · ${it.baseTimeText()} 기준" } ?: "연결 끊김"
+            else -> null
+        },
+        choices = choices,
+        showRetry = state is ArrivalState.Failed,
+        dimmed = state is ArrivalState.Offline,
+        source = info?.sourceLabel(),
+    )
+}
+
+/** 버스 하나의 도착: "3분 후 · 다음 15분 후", "도착 예정 없음". 이 버스 값이 없으면 null */
+private fun ArrivalInfo.routeArrivalText(label: String): String? {
+    val route = routes.firstOrNull { it.label == label }
+        ?: RouteArrival(routeLabel, firstMinutes, secondMinutes).takeIf { routes.isEmpty() && routeLabel == label }
+        ?: return null
+    val first = route.firstMinutes ?: return "도착 예정 없음"
+    return minutesText(first) + (route.secondMinutes?.let { " · 다음 ${minutesText(it)}" } ?: "")
 }
