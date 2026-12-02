@@ -52,6 +52,11 @@ class HomeViewModel @Inject constructor(
     val favorites: StateFlow<List<Favorite>> = favoriteRepository.observeFavorites()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** 즐겨찾기에 있는 장소 ID. 최근 목적지 줄의 별을 채워 표시 */
+    val favoritePlaceIds: StateFlow<Set<String>> = favoriteRepository.observeFavorites()
+        .map { list -> list.mapTo(HashSet()) { it.placeId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
     /** 시트의 최근 목적지(최신순, 최대 20개). 장소 ID와 사용자가 입력한 검색어만 있다 */
     val recents: StateFlow<List<RecentDestination>> = recentDestinationRepository.observe()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -179,6 +184,39 @@ class HomeViewModel @Inject constructor(
         _savingPlace.value = null
         viewModelScope.launch {
             _saveMessage.value = favoriteRepository.add(place, alias = alias, condition = PlaceSearchCondition.None)
+                .fold(onSuccess = { "즐겨찾기에 저장했어요" }, onFailure = { "저장하지 못했어요. 다시 시도해 주세요" })
+        }
+    }
+
+    /** 최근 목적지 ☆를 누른 항목. 값이 있으면 이름 입력 창(처음 값은 그 검색어). ViewModel 에 둬서 화면 회전에도 유지 */
+    private val _savingRecent = MutableStateFlow<RecentDestination?>(null)
+    val savingRecent: StateFlow<RecentDestination?> = _savingRecent.asStateFlow()
+
+    fun startSavingRecent(recent: RecentDestination) {
+        if (recent.placeId in favoritePlaceIds.value) {
+            _saveMessage.value = "이미 즐겨찾기에 있어요"
+        } else {
+            _savingRecent.value = recent
+        }
+    }
+
+    fun cancelSavingRecent() {
+        _savingRecent.value = null
+    }
+
+    /**
+     * 최근 목적지는 장소 ID 와 사용자가 친 검색어만 있으므로(NFR-11) 그 검색어로 장소를 다시 찾아 저장한다(#14).
+     * 재검색 조건도 같은 검색어 → 즐겨찾기에서 경로를 찾을 때도 같은 방법으로 다시 찾음
+     */
+    fun saveRecent(recent: RecentDestination, alias: String) {
+        _savingRecent.value = null
+        viewModelScope.launch {
+            val condition = PlaceSearchCondition(query = recent.query)
+            _saveMessage.value = placeRepository.findPlace(recent.placeId, condition)
+                .fold(
+                    onSuccess = { place -> favoriteRepository.add(place, alias = alias, condition = condition) },
+                    onFailure = { Result.failure(it) },
+                )
                 .fold(onSuccess = { "즐겨찾기에 저장했어요" }, onFailure = { "저장하지 못했어요. 다시 시도해 주세요" })
         }
     }

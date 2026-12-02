@@ -13,12 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -85,14 +83,9 @@ fun PlaceDetailSheet(
 
     // S-07-D3 로그인 안내
     if (showLoginDialog) {
-        AlertDialog(
-            onDismissRequest = { showLoginDialog = false },
-            title = { Text("로그인이 필요해요") },
-            text = { Text("즐겨찾기는 Google 계정에 저장돼요.") },
-            confirmButton = {
-                TextButton(onClick = { showLoginDialog = false; onLoginClick() }) { Text("로그인하러 가기") }
-            },
-            dismissButton = { TextButton(onClick = { showLoginDialog = false }) { Text("취소") } },
+        LoginRequiredDialog(
+            onLoginClick = { showLoginDialog = false; onLoginClick() },
+            onDismiss = { showLoginDialog = false },
         )
     }
 }

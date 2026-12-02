@@ -98,7 +98,7 @@ fun BloomNavHost(
             val route = entry.toRoute<RouteCandidatesRoute>()
             RouteCandidatesScreen(
                 onBack = { navController.popBackStack() },
-                onCandidateClick = { candidate -> navController.navigate(RouteDetailRoute(candidate.id)) },
+                onCandidateClick = { candidate -> navController.navigate(RouteDetailRoute(candidate.id, route.condition)) },
                 // S-02 대신 S-08-P1 을 띄움 → S-08-P1 에서 뒤로가기 = S-02 로 들어오기 전 화면
                 onLocationPermissionDenied = {
                     navController.navigate(
@@ -117,6 +117,7 @@ fun BloomNavHost(
                 onBack = { navController.popBackStack() },
                 onGuideStarted = toGuide,
                 onOpenActiveGuide = toGuide,
+                onLoginRequired = { onNavigateToTab(TopLevelTab.SETTINGS) },
             )
         }
         composable<GuideRoute> {
