@@ -1,5 +1,6 @@
 package com.bloom.core.designsystem.component
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,14 +78,15 @@ fun BloomDangerButton(
     }
 }
 
-/** 글자 버튼 — 오탭 방지용 작은 동작('안내 종료' 등). */
+/** 글자 버튼 — 오탭 방지용 작은 동작('안내 종료' 등). 글자를 옆 내용과 같은 선에 맞출 때는 [contentPadding] 을 줄인다 */
 @Composable
 fun BloomTextButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
 ) {
-    TextButton(onClick = onClick, modifier = modifier.heightIn(min = BloomDimens.MinTouchTarget)) {
+    TextButton(onClick = onClick, contentPadding = contentPadding, modifier = modifier.heightIn(min = BloomDimens.MinTouchTarget)) {
         Text(text, style = MaterialTheme.typography.labelLarge)
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -177,7 +178,7 @@ fun SettingsScreen(
                         Text(account.displayName ?: account.email, style = MaterialTheme.typography.titleMedium)
                         Text("Google 로그인 · ${account.email}", style = MaterialTheme.typography.bodySmall, color = BloomTheme.colors.textSecondary)
                     }
-                    BloomTextButton("로그아웃", onClick = { viewModel.signOut() })
+                    BloomTextButton("로그아웃", onClick = { viewModel.signOut() }, contentPadding = TrailingTextButtonPadding)
                 }
             }
             HorizontalDivider()
@@ -249,7 +250,7 @@ private fun StatusRow(label: String, status: String, onOpen: () -> Unit) {
             Text(label, style = MaterialTheme.typography.titleMedium)
             Text(status, style = MaterialTheme.typography.bodySmall, color = BloomTheme.colors.textSecondary)
         }
-        BloomTextButton("설정 열기", onClick = onOpen)
+        BloomTextButton("설정 열기", onClick = onOpen, contentPadding = TrailingTextButtonPadding)
     }
 }
 
@@ -271,3 +272,6 @@ private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean
         Switch(checked = checked, onCheckedChange = null) // 상태 변경은 행에서 한 번만 처리
     }
 }
+
+/** 줄 오른쪽 끝 글자 버튼: 오른쪽 안쪽 여백을 빼서 글자 끝이 스위치 · 구분선 끝과 같은 선에 오게 */
+private val TrailingTextButtonPadding = PaddingValues(start = 12.dp, top = 8.dp, bottom = 8.dp)

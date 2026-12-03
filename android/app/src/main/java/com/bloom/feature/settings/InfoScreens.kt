@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -57,7 +58,8 @@ fun LocationPermissionScreen(
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         })
-        BloomSecondaryButton("즐겨찾기만 보기", onClick = onFavoritesOnly)
+        // 위 주 버튼과 같은 폭으로 좌우 여백을 맞춘다
+        BloomSecondaryButton("즐겨찾기만 보기", onClick = onFavoritesOnly, modifier = Modifier.fillMaxWidth())
     }
 }
 

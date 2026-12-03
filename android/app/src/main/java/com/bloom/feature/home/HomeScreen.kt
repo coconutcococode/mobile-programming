@@ -67,7 +67,7 @@ import com.bloom.feature.place.SaveFavoriteDialog
  * S-01 홈(지도). 지도(배경) 위에 상단 검색창 + 하단 시트(즐겨찾기·최근 목적지)를 겹친다.
  * 상태: S-01-0 권한 전(서울시청 주변) · 내 위치 · S-01-5 오프라인(지도 대신 안내) · S-01-B1 안내 중 배너 · S-01-B2 이전 안내 중단 배너.
  * 시트는 3단(접힘 · 중간 · 펼침, 처음엔 중간, UI 설계서 2장). 탭을 옮겼다 돌아와도 높이 유지.
- * 지도 핀 → 장소 상세(S-09) ☆, 최근 목적지 줄의 ☆ → 즐겨찾기 이름 입력 → 저장 결과 배너.
+ * 지도 핀 · 최근 목적지 → 장소 상세(S-09) [길찾기] · ☆, 최근 목적지 줄의 ☆ → 즐겨찾기 이름 입력 → 저장 결과 배너.
  */
 @Composable
 fun HomeScreen(
@@ -96,6 +96,7 @@ fun HomeScreen(
     val recents by viewModel.recents.collectAsStateWithLifecycle()
     val favoritePlaceIds by viewModel.favoritePlaceIds.collectAsStateWithLifecycle()
     val savingRecent by viewModel.savingRecent.collectAsStateWithLifecycle()
+    val sheetRecent by viewModel.sheetRecent.collectAsStateWithLifecycle()
     // 비로그인 상태에서 최근 목적지 ☆를 눌렀을 때 로그인 안내(S-07-D3)
     var showLoginDialog by rememberSaveable { mutableStateOf(false) }
     // 권한 창이 떠 있는 동안 고른 최근 목적지. null 이면 [내 위치 보기]에서 연 권한 창
@@ -118,7 +119,7 @@ fun HomeScreen(
         }
     }
 
-    // 최근 목적지: 목록 맨 위로 올림 → 위치 권한 확인(S-01-D1) → S-02 (검색 화면과 같은 순서)
+    // 최근 목적지 시트의 [길찾기]: 목록 맨 위로 올림 → 위치 권한 확인(S-01-D1) → S-02 (검색 화면과 같은 순서)
     val openRecent: (RecentDestination) -> Unit = { recent ->
         viewModel.reuseRecent(recent)
         if (viewModel.hasLocationPermission()) {
@@ -148,7 +149,8 @@ fun HomeScreen(
                 recents = recents,
                 favoritePlaceIds = favoritePlaceIds,
                 onFavoriteClick = onFavoriteClick,
-                onRecentClick = openRecent,
+                // 최근 목적지를 누르면 바로 길찾기가 아니라 장소 상세 시트(S-09)를 먼저 보여 준다
+                onRecentClick = viewModel::onRecentClick,
                 onRecentSave = { recent -> if (isLoggedIn) viewModel.startSavingRecent(recent) else showLoginDialog = true },
             )
         },
@@ -211,7 +213,11 @@ fun HomeScreen(
         PlaceDetailSheet(
             state = state,
             isLoggedIn = isLoggedIn,
-            onDirections = { viewModel.dismissPlace(); onPlaceSelected(it) },
+            onDirections = { place ->
+                val recent = sheetRecent
+                viewModel.dismissPlace()
+                if (recent != null) openRecent(recent) else onPlaceSelected(place)
+            },
             onSave = { viewModel.startSaving(it); viewModel.dismissPlace() },
             onLoginClick = { viewModel.dismissPlace(); onLoginRequired() },
             onDismiss = viewModel::dismissPlace,
@@ -219,10 +225,11 @@ fun HomeScreen(
         )
     }
 
-    savingPlace?.let { place ->
+    savingPlace?.let { saving ->
         SaveFavoriteDialog(
-            onSave = { alias -> viewModel.save(place, alias) },
+            onSave = { alias -> viewModel.save(saving, alias) },
             onDismiss = viewModel::cancelSaving,
+            initialAlias = saving.initialAlias,
         )
     }
 
