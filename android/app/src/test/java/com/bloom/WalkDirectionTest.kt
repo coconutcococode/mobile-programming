@@ -2,6 +2,7 @@ package com.bloom
 
 import com.bloom.core.guide.Geo
 import com.bloom.core.guide.WalkDirection
+import com.bloom.core.location.HeadingMath
 import com.bloom.core.location.HeadingSmoother
 import com.bloom.core.model.GuideStep
 import com.bloom.core.model.GuideStepType
@@ -102,5 +103,51 @@ class WalkDirectionTest {
         val next = smoother.update(3f)!! // 359와 3의 중간 = 1도
         assertEquals(1f, next, 0.1f)
         assertNull(smoother.update(1.5f)) // 1도 근처 그대로 → 다시 그리지 않음
+    }
+
+    // 회전 행렬 = 기기 축(열: 오른쪽 변, 윗변, 화면 바깥) → 세계 축(행: 동, 북, 위)
+    private fun matrix(right: FloatArray, top: FloatArray, out: FloatArray) = floatArrayOf(
+        right[0], top[0], out[0],
+        right[1], top[1], out[1],
+        right[2], top[2], out[2],
+    )
+
+    @Test
+    fun `눕혀 들든 세워 들든 바라보는 방위가 같다`() {
+        val up = floatArrayOf(0f, 0f, 1f)
+        val east = floatArrayOf(1f, 0f, 0f)
+        val north = floatArrayOf(0f, 1f, 0f)
+        val south = floatArrayOf(0f, -1f, 0f)
+        // 눕혀서 윗변이 북쪽
+        assertEquals(0f, HeadingMath.forwardAzimuth(matrix(east, north, up)), 0.1f)
+        // 눕혀서 윗변이 동쪽(오른쪽 변은 남쪽)
+        assertEquals(90f, HeadingMath.forwardAzimuth(matrix(south, east, up)), 0.1f)
+        // 세워서 북쪽을 봄(윗변은 하늘, 화면은 남쪽 = 나를 봄)
+        assertEquals(0f, HeadingMath.forwardAzimuth(matrix(east, up, south)), 0.1f)
+    }
+
+    @Test
+    fun `윗변을 축으로 옆으로 기울여도 방위가 틀어지지 않는다`() {
+        val c = Math.cos(Math.PI / 4).toFloat()
+        val s = Math.sin(Math.PI / 4).toFloat()
+        // 눕혀서 북쪽, 오른쪽으로 45도 기울임
+        val heading = HeadingMath.forwardAzimuth(matrix(floatArrayOf(c, 0f, -s), floatArrayOf(0f, 1f, 0f), floatArrayOf(s, 0f, c)))
+        assertEquals(0f, HeadingMath.normalize(heading + 180f) - 180f, 0.1f)
+    }
+
+    @Test
+    fun `화면 회전 잠금 상태로 가로로 세워 들면 뒷면 방향이 앞`() {
+        // 오른쪽 변이 하늘, 윗변이 서쪽, 화면은 남쪽(나를 봄) → 북쪽을 봄
+        val heading = HeadingMath.forwardAzimuth(
+            matrix(floatArrayOf(0f, 0f, 1f), floatArrayOf(-1f, 0f, 0f), floatArrayOf(0f, -1f, 0f)),
+        )
+        assertEquals(0f, HeadingMath.normalize(heading + 180f) - 180f, 0.1f)
+    }
+
+    @Test
+    fun `편각 보정 후에도 0 이상 360 미만`() {
+        assertEquals(351.5f, HeadingMath.normalize(0f - 8.5f), 0.01f)
+        assertEquals(1.5f, HeadingMath.normalize(370f - 8.5f), 0.01f)
+        assertEquals(0f, HeadingMath.normalize(-0.000001f), 0.01f)
     }
 }

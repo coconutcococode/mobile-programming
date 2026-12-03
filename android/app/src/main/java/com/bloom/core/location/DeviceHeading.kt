@@ -1,6 +1,7 @@
 package com.bloom.core.location
 
 import android.content.Context
+import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -17,20 +18,31 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.bloom.core.model.LatLng
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * 휴대폰 윗변이 가리키는 방위(도, 북 = 0 · 시계 방향). 지도 내 위치의 전방 표시와 잠금화면 도보 화살표가 쓴다.
+ * 휴대폰을 든 사람이 바라보는 방위(도, 진북 = 0 · 시계 방향). 지도 내 위치의 전방 표시와 잠금화면 도보 화살표가 쓴다.
  * 회전 벡터 센서를 화면이 보이는 동안(ON_START ~ ON_STOP)만 켠다. 화면이 꺼지면 센서도 꺼져 안내 중 배터리(NFR-04)에 영향이 없다.
- * 센서가 없거나, [enabled] 가 false 이거나, 기기가 알려 준 방향 오차가 크면 null(전방 표시·화살표를 숨김).
+ * 센서가 없거나, [enabled] 가 false 이거나, 센서 값을 믿을 수 없으면 null(전방 표시·화살표를 숨김).
+ * 센서는 자북 기준이라 [declinationAt](현재 위치)의 편각만큼 돌려 지도·경로와 같은 진북 기준으로 맞춘다(서울은 약 8도).
  */
 @Composable
-fun rememberDeviceHeading(enabled: Boolean = true): Float? {
+fun rememberDeviceHeading(enabled: Boolean = true, declinationAt: LatLng? = null): Float? {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var heading by remember { mutableStateOf<Float?>(null) }
+    // 편각은 수십 km 를 가야 1도 남짓 바뀌므로 위치를 0.1도 단위로 묶어 다시 계산을 줄인다
+    val declinationKey = declinationAt?.let { (it.latitude * 10).roundToInt() to (it.longitude * 10).roundToInt() }
+    val declination = remember(declinationKey) {
+        declinationAt?.let {
+            GeomagneticField(it.latitude.toFloat(), it.longitude.toFloat(), 0f, System.currentTimeMillis()).declination
+        } ?: 0f
+    }
 
     DisposableEffect(context, lifecycleOwner, enabled) {
         val sensorManager = context.getSystemService(SensorManager::class.java)
@@ -42,9 +54,14 @@ fun rememberDeviceHeading(enabled: Boolean = true): Float? {
         val smoother = HeadingSmoother()
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                // values[4] = 기기가 추정한 방향 오차(라디안). 없으면 -1
+                // values[4] = 기기가 추정한 방향 오차(라디안). 없으면 -1 → 그때는 센서 상태(accuracy)로 판단
                 val accuracyRadians = event.values.getOrNull(4) ?: -1f
-                if (accuracyRadians > MAX_HEADING_ERROR_RADIANS) {
+                val unreliable = if (accuracyRadians >= 0f) {
+                    accuracyRadians > MAX_HEADING_ERROR_RADIANS
+                } else {
+                    event.accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE
+                }
+                if (unreliable) {
                     smoother.reset()
                     heading = null
                     return
@@ -72,17 +89,13 @@ fun rememberDeviceHeading(enabled: Boolean = true): Float? {
             heading = null
         }
     }
-    return heading
+    return heading?.let { HeadingMath.normalize(it + declination) }
 }
 
 /** 기기가 알려 준 방향 오차가 이보다 크면(약 45도) 믿지 않는다 */
 private const val MAX_HEADING_ERROR_RADIANS = 0.785f
 
-/**
- * 회전 벡터 → 사용자가 휴대폰을 들고 바라보는 방위(도). 화면이 가로로 돌아가 있으면 그만큼 축을 바꿔 계산한다.
- * 눕혀 들면 화면 윗변이, 세워 들면 휴대폰 뒷면이 앞이다. 둘을 더한 방향을 쓰면 어떤 기울기로 들어도 앞을 가리킨다
- * (윗변만 쓰면 세워 들었을 때 윗변이 하늘을 향해 방위가 크게 흔들린다).
- */
+/** 회전 벡터 → 사용자가 휴대폰을 들고 바라보는 방위(도, 자북 기준). 화면이 가로로 돌아가 있으면 그만큼 축을 바꿔 계산한다 */
 private fun azimuthDegrees(context: Context, rotationVector: FloatArray): Float {
     val rotation = FloatArray(9)
     SensorManager.getRotationMatrixFromVector(rotation, rotationVector.copyOf(minOf(rotationVector.size, 4)))
@@ -94,10 +107,32 @@ private fun azimuthDegrees(context: Context, rotationVector: FloatArray): Float 
     }
     val remapped = FloatArray(9)
     SensorManager.remapCoordinateSystem(rotation, axisX, axisY, remapped)
-    // remapped = 기기 축 → 세계 축(동, 북, 위). 1열 = 화면 윗변(y), 2열 = 화면 바깥(z). 앞 = 윗변 + 뒷면(-z)의 수평 성분
-    val east = remapped[1] - remapped[2]
-    val north = remapped[4] - remapped[5]
-    return ((Math.toDegrees(atan2(east.toDouble(), north.toDouble())) + 360) % 360).toFloat()
+    return HeadingMath.forwardAzimuth(remapped)
+}
+
+object HeadingMath {
+    /** 화면 오른쪽 변이 이보다 수평에 가까우면(수평 성분 0.5 = 60도 이내) 그 방향으로 앞을 정한다 */
+    private const val MIN_RIGHT_EDGE_HORIZONTAL = 0.5f
+
+    /**
+     * [r] = 기기 축 → 세계 축(동, 북, 위) 회전 행렬(3x3, 행 우선). 0열 = 화면 오른쪽 변(x), 1열 = 윗변(y), 2열 = 화면 바깥(z).
+     * 앞 = 오른쪽 변의 수평 방향을 왼쪽으로 90도 돌린 방향. 눕혀 들든 세워 들든, 윗변을 축으로 옆으로 기울여도 그대로다
+     * (윗변만 쓰면 세워 들 때 흔들리고, 윗변 + 뒷면을 더하면 옆으로 기울일 때 틀어진다).
+     * 오른쪽 변이 거의 수직이면(화면 회전을 잠그고 가로로 세워 듦) 화면이 사람을 보고 있으므로 뒷면 방향을 앞으로 쓴다.
+     */
+    fun forwardAzimuth(r: FloatArray): Float {
+        val rightEast = r[0]
+        val rightNorth = r[3]
+        val (east, north) = if (hypot(rightEast, rightNorth) >= MIN_RIGHT_EDGE_HORIZONTAL) {
+            -rightNorth to rightEast
+        } else {
+            -r[2] to -r[5]
+        }
+        return normalize(Math.toDegrees(atan2(east.toDouble(), north.toDouble())).toFloat())
+    }
+
+    /** 0 이상 360 미만으로 */
+    fun normalize(degrees: Float): Float = (((degrees % 360) + 360) % 360).let { if (it >= 360f) 0f else it }
 }
 
 /**

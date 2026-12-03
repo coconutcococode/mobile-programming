@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bloom.MainActivity
 import com.bloom.core.designsystem.theme.BloomTheme
+import com.bloom.core.guide.GuideThresholds
 import com.bloom.core.guide.WalkDirection
 import com.bloom.core.location.LocationTracker
 import com.bloom.core.location.rememberDeviceHeading
@@ -81,7 +82,11 @@ import com.bloom.core.model.LocationFix
 import com.bloom.data.repository.GuideSessionRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.retryWhen
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -116,9 +121,9 @@ class GuideLockScreenActivity : ComponentActivity() {
             val isWalking = session?.currentStep?.type == GuideStepType.WALK
             // 도보 단계에서만, 화면이 켜져 있는 동안만 받는다(collectAsStateWithLifecycle 이 화면이 꺼지면 멈춤)
             val fix by remember(isWalking) {
-                if (isWalking) locationTracker.locationUpdates(WALK_ARROW_LOCATION_INTERVAL_MILLIS) else emptyFlow()
-            }.collectAsStateWithLifecycle(initialValue = null as LocationFix?)
-            val heading = rememberDeviceHeading(enabled = isWalking)
+                if (isWalking) walkArrowFixes() else flowOf(null)
+            }.collectAsStateWithLifecycle(initialValue = null)
+            val heading = rememberDeviceHeading(enabled = isWalking, declinationAt = fix?.position)
             BloomTheme(darkTheme = false) {
                 session?.let {
                     val bearing = remember(it.currentStep, fix) { WalkDirection.walkBearing(it.currentStep, fix) }
@@ -145,6 +150,19 @@ class GuideLockScreenActivity : ComponentActivity() {
     }
 
     /** 알림 버튼과 같은 경로: 서비스가 받아 단계를 바꾸고 알림도 다시 그린다 */
+    /**
+     * 도보 화살표용 위치. 수집을 (다시) 시작할 때마다 먼저 null 을 내보내, 이전 도보 단계나 화면이 꺼지기 전의 옛 위치로
+     * 화살표를 그리지 않는다. 위치 등록이 실패하면 앱을 끝내지 않고 화살표를 숨긴 채 안내 서비스와 같은 간격으로 다시 등록한다.
+     */
+    private fun walkArrowFixes(): Flow<LocationFix?> = flow<LocationFix?> {
+        emit(null)
+        emitAll(locationTracker.locationUpdates(WALK_ARROW_LOCATION_INTERVAL_MILLIS))
+    }.retryWhen { _, _ ->
+        emit(null)
+        delay(GuideThresholds.LOCATION_RETRY_DELAY_MILLIS)
+        true
+    }
+
     private fun sendToGuideService(action: String) {
         startService(Intent(this, GuideService::class.java).setAction(action))
     }

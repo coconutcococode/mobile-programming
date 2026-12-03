@@ -120,7 +120,7 @@ fun KakaoMapView(
     // 지도 시작 실패(키 해시 미등록, 인증 오류 등) 여부. 실패 시 빈 지도 대신 안내 표시
     var mapFailed by remember { mutableStateOf(false) }
     // 내 위치 점이 있을 때만 휴대폰 방향 센서를 켠다. 방향을 알면 점에 전방 부채꼴을 붙인다
-    val heading = rememberDeviceHeading(enabled = myLocation != null)
+    val heading = rememberDeviceHeading(enabled = myLocation != null, declinationAt = myLocation)
     var myLocationLabel by remember { mutableStateOf<Label?>(null) }
 
     // 지도 시작 + 화면이 가려지면 멈추고 다시 보이면 재개, 화면을 떠나면 정리
