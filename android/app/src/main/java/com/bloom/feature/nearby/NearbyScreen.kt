@@ -220,6 +220,8 @@ fun NearbyScreen(
         state = rememberThreeStepSheetState(SheetStep.Half),
         sheetContent = {
             NearbySheet(
+                // 접힘에서는 제목과 카테고리 칩 줄까지 보인다(칩이 잘리지 않게)
+                collapsedPeekModifier = Modifier.collapsedUntilHere(),
                 category = category,
                 places = places,
                 onCategoryChange = viewModel::onCategoryChange,
@@ -279,6 +281,7 @@ fun NearbyScreen(
 /** 추천 시트: 카테고리 4종, 거리순 목록(로딩, 비어 있음, 오류 상태 포함). 추천순은 범위에서 제외(#28) */
 @Composable
 private fun NearbySheet(
+    collapsedPeekModifier: Modifier,
     category: PlaceCategory,
     places: UiState<List<Place>>,
     onCategoryChange: (PlaceCategory) -> Unit,
@@ -289,9 +292,11 @@ private fun NearbySheet(
         Modifier.fillMaxWidth().padding(horizontal = BloomDimens.ScreenHorizontal).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("주변 추천 · 반경 ${PlaceLimits.NEARBY_RADIUS_METERS}m", style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlaceCategory.entries.forEach { c -> BloomChip(c.label, selected = c == category, onClick = { onCategoryChange(c) }) }
+        Column(collapsedPeekModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("주변 추천 · 반경 ${PlaceLimits.NEARBY_RADIUS_METERS}m", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlaceCategory.entries.forEach { c -> BloomChip(c.label, selected = c == category, onClick = { onCategoryChange(c) }) }
+            }
         }
         when (places) {
             UiState.Loading -> SkeletonList(rows = 4, rowHeight = 48.dp)

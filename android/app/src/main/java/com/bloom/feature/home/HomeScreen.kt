@@ -144,6 +144,8 @@ fun HomeScreen(
         state = rememberThreeStepSheetState(SheetStep.Half),
         sheetContent = {
             HomeSheet(
+                // 접힘에서는 '즐겨찾기' 묶음까지만 보인다(다음 제목이 반쯤 걸치지 않게)
+                collapsedPeekModifier = Modifier.collapsedUntilHere(),
                 isLoggedIn = isLoggedIn,
                 favorites = favorites,
                 recents = recents,
@@ -252,6 +254,7 @@ fun HomeScreen(
 /** 하단 시트: 즐겨찾기 칩 · 최근 목적지(최대 20개, 최신순, 줄마다 ☆ 저장) */
 @Composable
 private fun HomeSheet(
+    collapsedPeekModifier: Modifier,
     isLoggedIn: Boolean,
     favorites: List<Favorite>,
     recents: List<RecentDestination>,
@@ -264,19 +267,21 @@ private fun HomeSheet(
         Modifier.fillMaxWidth().padding(horizontal = BloomDimens.ScreenHorizontal).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("즐겨찾기", style = MaterialTheme.typography.titleMedium)
-        if (isLoggedIn) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                favorites.forEach { fav ->
-                    AssistChip(
-                        onClick = { onFavoriteClick(fav) },
-                        label = { Text(fav.alias) },
-                        leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null) },
-                    )
+        Column(collapsedPeekModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("즐겨찾기", style = MaterialTheme.typography.titleMedium)
+            if (isLoggedIn) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    favorites.forEach { fav ->
+                        AssistChip(
+                            onClick = { onFavoriteClick(fav) },
+                            label = { Text(fav.alias) },
+                            leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null) },
+                        )
+                    }
                 }
+            } else {
+                Text("로그인하면 즐겨찾기를 여기서 바로 쓸 수 있어요", style = MaterialTheme.typography.bodySmall, color = BloomTheme.colors.textSecondary)
             }
-        } else {
-            Text("로그인하면 즐겨찾기를 여기서 바로 쓸 수 있어요", style = MaterialTheme.typography.bodySmall, color = BloomTheme.colors.textSecondary)
         }
         Text("최근 목적지", style = MaterialTheme.typography.titleMedium)
         if (recents.isEmpty()) {
