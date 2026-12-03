@@ -1,5 +1,6 @@
 package com.bloom.core.map
 
+import android.content.Context
 import android.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bloom.core.designsystem.theme.BloomTheme
+import com.bloom.core.location.rememberDeviceHeading
 import com.bloom.core.model.LatLng
 import com.bloom.core.model.TransitMode
 import com.kakao.vectormap.KakaoMap
@@ -33,9 +35,11 @@ import com.kakao.vectormap.KakaoMapSdk
 import com.kakao.vectormap.MapLifeCycleCallback
 import com.kakao.vectormap.MapView
 import com.kakao.vectormap.camera.CameraUpdateFactory
+import com.kakao.vectormap.label.Label
 import com.kakao.vectormap.label.LabelOptions
 import com.kakao.vectormap.label.LabelStyle
 import com.kakao.vectormap.label.LabelStyles
+import com.kakao.vectormap.label.TransformMethod
 import com.kakao.vectormap.route.RouteLineOptions
 import com.kakao.vectormap.route.RouteLineSegment
 import com.kakao.vectormap.route.RouteLineStyle
@@ -59,6 +63,12 @@ data class MapRouteSegment(
 )
 
 private const val MY_LOCATION_ID = "me"
+
+/** 내 위치 그림. 점이 그림 한가운데라 가운데를 위치 기준점으로 둔다(돌려도 점이 제자리) */
+private fun myLocationStyles(context: Context, withHeading: Boolean): LabelStyles {
+    val bitmap = if (withHeading) MapPins.myLocationWithHeading(context) else MapPins.myLocation(context)
+    return LabelStyles.from(LabelStyle.from(bitmap).setApplyDpScale(false).setAnchorPoint(0.5f, 0.5f))
+}
 
 /** fitPoints 로 카메라를 맞출 때 지도 가장자리 여백(핀이 잘리지 않게) */
 private val FIT_PADDING = 48.dp
@@ -109,6 +119,9 @@ fun KakaoMapView(
     val currentOnError by rememberUpdatedState(onMapError)
     // 지도 시작 실패(키 해시 미등록, 인증 오류 등) 여부. 실패 시 빈 지도 대신 안내 표시
     var mapFailed by remember { mutableStateOf(false) }
+    // 내 위치 점이 있을 때만 휴대폰 방향 센서를 켠다. 방향을 알면 점에 전방 부채꼴을 붙인다
+    val heading = rememberDeviceHeading(enabled = myLocation != null, declinationAt = myLocation)
+    var myLocationLabel by remember { mutableStateOf<Label?>(null) }
 
     // 지도 시작 + 화면이 가려지면 멈추고 다시 보이면 재개, 화면을 떠나면 정리
     DisposableEffect(lifecycleOwner) {
@@ -173,12 +186,24 @@ fun KakaoMapView(
                 LabelOptions.from(m.id, KakaoLatLng.from(m.point.latitude, m.point.longitude)).setStyles(LabelStyles.from(style)),
             )
         }
-        myLocation?.let {
+        // AbsoluteRotation: 북 기준 각도로 돌린다(지도를 돌려도 실제 방위를 가리킴). 방향 그림 · 스타일은 아래에서 붙인다
+        myLocationLabel = myLocation?.let {
             layer.addLabel(
                 LabelOptions.from(MY_LOCATION_ID, KakaoLatLng.from(it.latitude, it.longitude))
-                    .setStyles(LabelStyles.from(LabelStyle.from(MapPins.myLocation(context)).setApplyDpScale(false))),
+                    .setTransform(TransformMethod.AbsoluteRotation)
+                    .setStyles(myLocationStyles(context, withHeading = false)),
             )
         }
+    }
+
+    // 방향을 알게 되거나 잃으면 그림만 바꾸고, 방향이 바뀌면 돌리기만 한다(핀 전체를 다시 그리지 않음)
+    val hasHeading = heading != null
+    LaunchedEffect(myLocationLabel, hasHeading) {
+        myLocationLabel?.changeStyles(myLocationStyles(context, withHeading = hasHeading))
+    }
+    LaunchedEffect(myLocationLabel, heading) {
+        val label = myLocationLabel ?: return@LaunchedEffect
+        heading?.let { label.rotateTo(Math.toRadians(it.toDouble()).toFloat()) }
     }
 
     // 경로선 다시 그리기(S-03 경로 상세). 구간마다 이동 수단 색으로 한 토막씩 이어 붙여 선 하나로 올린다

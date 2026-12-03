@@ -11,6 +11,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,10 +31,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,12 +53,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -65,10 +72,21 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bloom.MainActivity
 import com.bloom.core.designsystem.theme.BloomTheme
+import com.bloom.core.guide.GuideThresholds
+import com.bloom.core.guide.WalkDirection
+import com.bloom.core.location.LocationTracker
+import com.bloom.core.location.rememberDeviceHeading
 import com.bloom.core.model.GuideSession
+import com.bloom.core.model.GuideStepType
+import com.bloom.core.model.LocationFix
 import com.bloom.data.repository.GuideSessionRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.retryWhen
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -79,11 +97,14 @@ import javax.inject.Inject
  * S-05 잠금화면 안내. 진행 중 알림을 누르면 잠금을 풀지 않고 잠금화면 위에 뜬다(시계, 날짜, 안내 카드).
  * 카드의 단계 버튼은 알림 버튼과 같이 [GuideService] 로 보낸다. 화면을 위로 밀면 잠금을 풀고 안내 진행 화면(S-04)으로 간다.
  * 안내가 끝나면(종료 · 도착 후 정리) 닫힌다.
+ * '도보 이동' 단계에서는 걸어갈 방향 화살표를 보여 준다. 화살표용 위치(2초)·방향 센서는 이 화면이 켜져 있을 때만 받는다.
  */
 @AndroidEntryPoint
 class GuideLockScreenActivity : ComponentActivity() {
 
     @Inject lateinit var guideSessionRepository: GuideSessionRepository
+
+    @Inject lateinit var locationTracker: LocationTracker
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,13 +118,21 @@ class GuideLockScreenActivity : ComponentActivity() {
             val session by guideSessionRepository.session.collectAsStateWithLifecycle()
             // 안내가 없으면(종료됨) 보여 줄 것이 없으므로 닫는다
             LaunchedEffect(session == null) { if (session == null) finish() }
+            val isWalking = session?.currentStep?.type == GuideStepType.WALK
+            // 도보 단계에서만, 화면이 켜져 있는 동안만 받는다(collectAsStateWithLifecycle 이 화면이 꺼지면 멈춤)
+            val fix by remember(isWalking) {
+                if (isWalking) walkArrowFixes() else flowOf(null)
+            }.collectAsStateWithLifecycle(initialValue = null)
+            val heading = rememberDeviceHeading(enabled = isWalking, declinationAt = fix?.position)
             BloomTheme(darkTheme = false) {
                 session?.let {
+                    val bearing = remember(it.currentStep, fix) { WalkDirection.walkBearing(it.currentStep, fix) }
                     GuideLockScreen(
                         session = it,
                         onAction = ::sendToGuideService,
                         onSelectRoute = guideSessionRepository::selectRoute,
                         onUnlock = ::unlockAndOpenGuide,
+                        walkArrowDegrees = if (bearing != null && heading != null) WalkDirection.relativeDegrees(bearing, heading) else null,
                     )
                 }
             }
@@ -121,6 +150,19 @@ class GuideLockScreenActivity : ComponentActivity() {
     }
 
     /** 알림 버튼과 같은 경로: 서비스가 받아 단계를 바꾸고 알림도 다시 그린다 */
+    /**
+     * 도보 화살표용 위치. 수집을 (다시) 시작할 때마다 먼저 null 을 내보내, 이전 도보 단계나 화면이 꺼지기 전의 옛 위치로
+     * 화살표를 그리지 않는다. 위치 등록이 실패하면 앱을 끝내지 않고 화살표를 숨긴 채 안내 서비스와 같은 간격으로 다시 등록한다.
+     */
+    private fun walkArrowFixes(): Flow<LocationFix?> = flow<LocationFix?> {
+        emit(null)
+        emitAll(locationTracker.locationUpdates(WALK_ARROW_LOCATION_INTERVAL_MILLIS))
+    }.retryWhen { _, _ ->
+        emit(null)
+        delay(GuideThresholds.LOCATION_RETRY_DELAY_MILLIS)
+        true
+    }
+
     private fun sendToGuideService(action: String) {
         startService(Intent(this, GuideService::class.java).setAction(action))
     }
@@ -150,6 +192,9 @@ class GuideLockScreenActivity : ComponentActivity() {
     }
 }
 
+/** 화살표용 위치 갱신 간격. 화면이 켜진 짧은 동안만 받으므로 안내 위치(5초)보다 촘촘히 */
+private const val WALK_ARROW_LOCATION_INTERVAL_MILLIS = 2_000L
+
 /** 잠금화면 배경(UI 설계서 S-05 시안의 어두운 남색) */
 private val LockScreenBackground = ComposeColor(0xFF28374D)
 
@@ -162,6 +207,8 @@ internal fun GuideLockScreen(
     onAction: (String) -> Unit,
     onSelectRoute: (String) -> Unit,
     onUnlock: () -> Unit,
+    // 휴대폰 윗변 기준 걸어갈 방향(도, 오른쪽 +). 도보 단계가 아니거나 위치·방향을 모르면 null → 화살표 없음
+    walkArrowDegrees: Float? = null,
 ) {
     val now = currentMinute()
     val unlockDistancePx = with(LocalDensity.current) { UnlockSwipeDistance.toPx() }
@@ -196,6 +243,7 @@ internal fun GuideLockScreen(
             GuideCard(
                 content = content,
                 arrivalTime = session.route.arrivalTime.toString(),
+                walkArrowDegrees = walkArrowDegrees,
                 onAction = onAction,
                 onSelectRoute = onSelectRoute,
                 modifier = Modifier.padding(top = 40.dp).widthIn(max = 480.dp),
@@ -216,6 +264,7 @@ internal fun GuideLockScreen(
 private fun GuideCard(
     content: GuideNotification.Content,
     arrivalTime: String,
+    walkArrowDegrees: Float?,
     onAction: (String) -> Unit,
     onSelectRoute: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -238,6 +287,7 @@ private fun GuideCard(
                 modifier = Modifier.padding(top = 4.dp).semantics { heading() },
             )
             if (content.detail.isNotEmpty()) Text(content.detail, style = MaterialTheme.typography.bodyMedium)
+            walkArrowDegrees?.let { WalkArrow(it, Modifier.padding(top = 6.dp)) }
             val routeChoices = content.routeChoices
             if (routeChoices != null) {
                 LockScreenRouteChoices(routeChoices, content.selectedRoute, onSelectRoute)
@@ -316,6 +366,45 @@ private fun LockScreenRouteChoices(section: RouteChoiceSection, selected: String
             }
         }
     }
+}
+
+/** 걸어갈 방향 화살표 + "오른쪽 앞으로". 휴대폰 윗변이 앞이다 */
+@Composable
+private fun WalkArrow(degrees: Float, modifier: Modifier = Modifier) {
+    val rotation = rememberShortestRotation(degrees)
+    val direction = WalkDirection.describe(degrees)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(BloomTheme.colors.selectedBackground, RoundedCornerShape(10.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .clearAndSetSemantics { contentDescription = "걸어갈 방향: 휴대폰 윗부분 기준 $direction" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.Filled.ArrowUpward,
+                contentDescription = null,
+                tint = ComposeColor.White,
+                modifier = Modifier.size(28.dp).rotate(rotation),
+            )
+        }
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(direction, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
+            Text("휴대폰 윗부분 기준", color = BloomTheme.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** 각도를 부드럽게 돌린다. 170도 → -170도처럼 경계를 넘을 때 한 바퀴 돌지 않고 짧은 쪽(20도)으로 돈다 */
+@Composable
+private fun rememberShortestRotation(target: Float): Float {
+    val angle = remember { Animatable(target) }
+    LaunchedEffect(target) {
+        val delta = ((target - angle.value) % 360 + 540) % 360 - 180
+        angle.animateTo(angle.value + delta, tween(durationMillis = 250))
+    }
+    return angle.value
 }
 
 @Composable
