@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 오프라인 배너(NetworkMonitor): 연결 상태 확인 -->
@@ -34,14 +35,19 @@
             </intent-filter>
         </activity>
 
-        <!-- S-05 잠금화면 안내: 알림을 누르면 잠금을 풀지 않고 잠금화면 위에 뜬다. 앱 작업과 따로 두어 최근 앱에 남지 않게 -->
+        <!-- S-05 잠금화면 안내: 알림을 누르면 잠금을 풀지 않고 잠금화면 위에 뜬다. 앱 작업과 따로 두어 최근 앱에 남지 않게.
+             showWhenLocked 는 여기 선언해야 한다: 알림을 누를 때 시스템이 매니페스트만 보고 잠금 해제를 먼저 요구할지 정한다
+             (코드의 setShowWhenLocked 만으로는 PIN·지문 잠금에서 해제부터 요구함). 코드 설정은 Android 8.0 기기용 -->
         <activity
             android:name=".feature.guide.GuideLockScreenActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
             android:taskAffinity="com.bloom.lockscreen"
-            android:theme="@style/Theme.Bloom.LockScreen" />
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.Bloom.LockScreen"
+            tools:targetApi="o_mr1" />
 
         <service
             android:name=".feature.guide.GuideService"
