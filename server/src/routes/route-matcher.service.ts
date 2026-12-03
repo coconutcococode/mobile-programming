@@ -20,6 +20,15 @@ function subwayName(name: string) {
   return normalized(name).replace(/(?:\([^()]*\))+$/u, '');
 }
 
+// Kakao appends service notes such as "(평일)" to bus names; public route numbers do not have them.
+function busNumber(name: string) {
+  return normalized(name).replace(/(?:\([^()]*\))+$/u, '');
+}
+
+function busQueryNumber(name: string) {
+  return name.trim().replace(/(?:\s*\([^()]*\))+$/u, '');
+}
+
 function onlyVehicle(vehicles: ProviderVehicle[] | undefined, nameOf: (name: string) => string) {
   const distinct = new Set((vehicles ?? []).map(({ name }) => nameOf(name)));
   return distinct.size === 1 ? [...distinct][0] : undefined;
@@ -49,8 +58,35 @@ function failed(matchStatus: TransitDetail['matchStatus'] = 'MATCH_FAILED'): Tra
   return { matchStatus, arrivalTarget: null, arrivalTargets: [], timetableTarget: null, stops: null };
 }
 
+type BusRouteStops = References['busRoutes'][number]['stops'];
+
+// Kakao's stop list for a multi-bus segment follows one representative bus. Other buses
+// may take another road between the same boarding and alighting stops, so when the full
+// order does not match, verify only both endpoints: same name, each within the radius of
+// Kakao's coordinates, and alighting after boarding on the same route. Without both
+// coordinates a name-only endpoint match is too weak, so it is not attempted.
+function endpointMatches(segment: RouteSegment, names: string[], stops: BusRouteStops) {
+  const { startLocation, endLocation } = segment;
+  if (!startLocation || !endLocation) return [];
+  const boardName = normalized(names[0]);
+  const alightName = normalized(names[names.length - 1]);
+  const matches: BusRouteStops[] = [];
+  stops.forEach((board, boardIndex) => {
+    if (normalized(board.stop.name) !== boardName || distanceBetween(startLocation, board.stop) > busStopRadiusMeters) return;
+    for (let index = boardIndex + 1; index < stops.length; index += 1) {
+      const alight = stops[index];
+      if (normalized(alight.stop.name) === alightName && distanceBetween(endLocation, alight.stop) <= busStopRadiusMeters) {
+        matches.push(stops.slice(boardIndex, index + 1));
+        break; // The nearest later alighting stop is the ride; a later lap is not another option.
+      }
+    }
+  });
+  return matches;
+}
+
 function matchBusRoute(segment: RouteSegment, names: string[], number: string, references: References) {
-  const matches = references.busRoutes.filter(({ routeNumber }) => normalized(routeNumber) === number).flatMap((route) =>
+  const routes = references.busRoutes.filter(({ routeNumber }) => busNumber(routeNumber) === number);
+  let matches = routes.flatMap((route) =>
     subsequences(route.stops, names.map(normalized), ({ stop }) => normalized(stop.name)).filter((stops) => {
       const first = stops[0].stop;
       const last = stops[stops.length - 1].stop;
@@ -58,6 +94,7 @@ function matchBusRoute(segment: RouteSegment, names: string[], number: string, r
         (!segment.endLocation || distanceBetween(segment.endLocation, last) <= busStopRadiusMeters);
     }),
   );
+  if (!matches.length) matches = routes.flatMap((route) => endpointMatches(segment, names, route.stops));
   if (matches.length !== 1) return undefined;
   const routeStops = matches[0];
   const [{ routeId, stopId, stopSequence }] = routeStops;
@@ -74,7 +111,7 @@ function matchBus(
   if (names.length < 2) return failed();
   const labels = new Map<string, string>();
   for (const { name } of vehicles) {
-    const number = normalized(name);
+    const number = busNumber(name);
     if (number && !labels.has(number)) labels.set(number, name.trim());
   }
 
@@ -164,8 +201,9 @@ export class RouteMatcherService {
       for (const { mode, stopNames, vehicles } of segments) {
         if (!stopNames || stopNames.length < 2) continue;
         if (mode === 'BUS') {
-          // Query by the spelling supplied by Kakao. Comparison normalizes text after loading.
-          for (const { name } of vehicles ?? []) busNumbers.add(name);
+          // Query by the spelling supplied by Kakao, without service notes such as "(평일)".
+          // Comparison normalizes text after loading.
+          for (const { name } of vehicles ?? []) busNumbers.add(busQueryNumber(name));
         } else if (mode === 'SUBWAY') {
           const lineId = subwayLine(vehicles);
           if (lineId) subwayLines.add(lineId);
