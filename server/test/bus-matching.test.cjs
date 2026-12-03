@@ -133,12 +133,61 @@ test('different labels resolving to the same public target are deduplicated', as
   assert.equal(segment.transit.arrivalTarget, null);
 });
 
-test('missing vehicles or intermediate stops do not create query targets', async () => {
-  for (const overrides of [{ vehicles: [] }, { stopNames: [names[0]] }, { stopNames: [names[0], names[2]] }]) {
+test('missing vehicles, a lone stop or unverifiable endpoints do not create query targets', async () => {
+  for (const overrides of [
+    { vehicles: [] },
+    { stopNames: [names[0]] },
+    // Endpoint-only matching needs both coordinates; names alone are too weak.
+    { stopNames: [names[0], names[2]], startLocation: null },
+    { stopNames: [names[0], names[2]], endLocation: null },
+  ]) {
     const { segment } = await match(['272', '171'], [busRoute('272'), busRoute('171')], overrides);
     assert.equal(segment.transit.matchStatus, 'MATCH_FAILED');
     assert.deepEqual(segment.transit.arrivalTargets, []);
   }
+});
+
+test('service notes such as (평일) are dropped for lookup but kept as the label', async () => {
+  const { segment, queries } = await match(['8111(평일)'], [busRoute('8111')]);
+  assert.deepEqual(queries, [{ busNumbers: ['8111'], subwayLines: [] }]);
+  assert.equal(segment.transit.matchStatus, 'MATCHED');
+  assert.deepEqual(segment.transit.arrivalTarget, target('8111'));
+  assert.deepEqual(segment.transit.arrivalTargets, [{ label: '8111(평일)', arrivalTarget: target('8111') }]);
+});
+
+test('a bus on another road between the same endpoints matches by boarding and alighting stops', async () => {
+  // Kakao lists the representative bus's stops. 171 takes another road with other intermediate stops.
+  const detour = busRoute('171', 20);
+  detour.stops = [
+    detour.stops[0],
+    { ...detour.stops[1], stopId: '100000009', stop: { ...detour.stops[1].stop, name: '다른길정류장' } },
+    { ...detour.stops[1], stopId: '100000010', stopSequence: 22, stop: { ...detour.stops[1].stop, name: '또다른정류장' } },
+    { ...detour.stops[2], stopSequence: 23 },
+  ];
+  const { segment } = await match(['272', '171'], [busRoute('272'), detour]);
+  assert.equal(segment.transit.matchStatus, 'MATCHED');
+  assert.deepEqual(segment.transit.arrivalTargets, [
+    { label: '272', arrivalTarget: target('272', 10) },
+    { label: '171', arrivalTarget: target('171', 20) },
+  ]);
+  // Stops follow the first matched bus, as before.
+  assert.deepEqual(segment.transit.stops.map(stop => stop.name), names);
+});
+
+test('endpoint matching still rejects the opposite direction, distant stops and ambiguity', async () => {
+  const shortNames = [names[0], names[2]];
+  const reverse = busRoute('171');
+  reverse.stops = [...reverse.stops].reverse().map((stop, i) => ({ ...stop, stopSequence: i + 1 }));
+  const distant = busRoute('710');
+  distant.stops = distant.stops.map(stop => ({ ...stop, stop: { ...stop.stop, latitude: stop.stop.latitude + 0.01 } }));
+  const twice = busRoute('162');
+  // Two separate public routes with the same number both serve the ride: cannot pick one.
+  const twin = { ...busRoute('162'), stops: busRoute('162').stops.map(stop => ({ ...stop, routeId: '1000001620' })) };
+  const { segment } = await match(['272', '171', '710', '162'], [busRoute('272'), reverse, distant, twice, twin], {
+    stopNames: shortNames,
+  });
+  assert.equal(segment.transit.matchStatus, 'MATCHED');
+  assert.deepEqual(segment.transit.arrivalTargets.map(option => option.label), ['272']);
 });
 
 test('each option works with the existing arrival API and has an independent cache entry', async (t) => {
