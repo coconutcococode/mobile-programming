@@ -111,9 +111,18 @@ data class GuideSession(
     val locationIntervalMillis: Long = 5_000L,
     /** 안내를 시작(재탐색 포함)할 때마다 바뀌는 번호. 같은 경로여도 새로 시작한 안내인지 구분한다 */
     val guideId: Long = 0,
+    /** 버스 여러 대 구간의 승차 대기에서 사용자가 고른 버스. 고르기 전이거나 고를 단계가 아니면 null */
+    val selectedRoute: String? = null,
 ) {
     val currentStep: GuideStep get() = steps[currentStepIndex]
     val isLastStep: Boolean get() = currentStepIndex == steps.lastIndex
+
+    /** 승차 대기 중인 구간이 버스 여러 대면 고를 버스 번호들. 아니면 빈 목록 */
+    val routeChoices: List<String>
+        get() = currentStep.takeIf { it.type == GuideStepType.WAIT_BOARDING }?.segment?.routeChoices.orEmpty()
+
+    /** 탈 버스를 골라야 '승차'를 누를 수 있음 */
+    val needsRouteChoice: Boolean get() = routeChoices.isNotEmpty() && selectedRoute == null
 
     /** '다음 단계' 버튼을 보여 줄지 */
     val showNextButton: Boolean get() = isLocationInaccurate || needsManualAdvance

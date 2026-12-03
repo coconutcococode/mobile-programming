@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,8 +27,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.Button
@@ -50,6 +54,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -97,6 +102,7 @@ class GuideLockScreenActivity : ComponentActivity() {
                     GuideLockScreen(
                         session = it,
                         onAction = ::sendToGuideService,
+                        onSelectRoute = guideSessionRepository::selectRoute,
                         onUnlock = ::unlockAndOpenGuide,
                     )
                 }
@@ -154,6 +160,7 @@ private val UnlockSwipeDistance = 120.dp
 internal fun GuideLockScreen(
     session: GuideSession,
     onAction: (String) -> Unit,
+    onSelectRoute: (String) -> Unit,
     onUnlock: () -> Unit,
 ) {
     val now = currentMinute()
@@ -190,6 +197,7 @@ internal fun GuideLockScreen(
                 content = content,
                 arrivalTime = session.route.arrivalTime.toString(),
                 onAction = onAction,
+                onSelectRoute = onSelectRoute,
                 modifier = Modifier.padding(top = 40.dp).widthIn(max = 480.dp),
             )
         }
@@ -209,6 +217,7 @@ private fun GuideCard(
     content: GuideNotification.Content,
     arrivalTime: String,
     onAction: (String) -> Unit,
+    onSelectRoute: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val secondary = BloomTheme.colors.textSecondary
@@ -229,7 +238,10 @@ private fun GuideCard(
                 modifier = Modifier.padding(top = 4.dp).semantics { heading() },
             )
             if (content.detail.isNotEmpty()) Text(content.detail, style = MaterialTheme.typography.bodyMedium)
-            content.arrivalMain?.let { main ->
+            val routeChoices = content.routeChoices
+            if (routeChoices != null) {
+                LockScreenRouteChoices(routeChoices, content.selectedRoute, onSelectRoute)
+            } else content.arrivalMain?.let { main ->
                 Row(
                     Modifier
                         .padding(top = 6.dp)
@@ -244,17 +256,63 @@ private fun GuideCard(
             }
             Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 content.primaryAction?.let { (label, action) ->
+                    // 버스를 고르기 전에는 카드에서 고르게 하고 '승차'는 막아 둔다(알림의 '버스 고르기'는 이 화면을 여는 버튼)
+                    val choosing = action == GuideNotification.ACTION_CHOOSE_ROUTE
                     Button(
                         onClick = { onAction(action) },
+                        enabled = !choosing,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                    ) { Text(label, fontWeight = FontWeight.Bold, maxLines = 1) }
+                    ) { Text(if (choosing) "승차" else label, fontWeight = FontWeight.Bold, maxLines = 1) }
                 }
                 content.secondaryAction?.let { (label, action) ->
                     LockScreenOutlinedButton(label, onClick = { onAction(action) }, modifier = Modifier.weight(1f))
                 }
                 LockScreenOutlinedButton("종료", onClick = { onAction(GuideService.ACTION_END) }, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** 잠금화면 카드 안의 탈 버스 고르기(#82): 버스 한 줄 = 버스 번호 + 그 버스의 도착 정보 */
+@Composable
+private fun LockScreenRouteChoices(section: RouteChoiceSection, selected: String?, onSelect: (String) -> Unit) {
+    val secondary = BloomTheme.colors.textSecondary
+    Column(Modifier.padding(top = 6.dp).fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("탈 버스를 골라 주세요", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            section.baseTime?.let { Text(it, color = secondary, style = MaterialTheme.typography.bodySmall) }
+        }
+        section.choices.forEach { choice ->
+            val isSelected = choice.label == selected
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .background(
+                        if (isSelected) BloomTheme.colors.selectedBackground else ComposeColor.Transparent,
+                        RoundedCornerShape(10.dp),
+                    )
+                    .border(
+                        if (isSelected) 2.dp else 1.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary else BloomTheme.colors.selectedBackground,
+                        RoundedCornerShape(10.dp),
+                    )
+                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(choice.label) })
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(choice.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    choice.arrival.orEmpty(),
+                    color = secondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 12.dp),
+                )
+                if (isSelected) Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
         }
     }

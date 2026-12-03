@@ -69,6 +69,7 @@ class RouteDetailFavoriteTest {
         override fun onLocation(fix: LocationFix) = Unit
         override fun onTick() = Unit
         override fun board() = Unit
+        override fun selectRoute(label: String) = Unit
         override fun alight() = Unit
         override fun next() = Unit
         override fun moveToStep(index: Int) = Unit

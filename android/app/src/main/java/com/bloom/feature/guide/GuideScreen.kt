@@ -1,5 +1,6 @@
 package com.bloom.feature.guide
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,23 +8,29 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -46,16 +54,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.bloom.core.datastore.SettingsDataStore
+import com.bloom.core.designsystem.component.BannerTone
 import com.bloom.core.designsystem.component.BloomPrimaryButton
 import com.bloom.core.designsystem.component.BloomTextButton
 import com.bloom.core.designsystem.component.BloomTopBar
-import com.bloom.core.designsystem.component.BannerTone
 import com.bloom.core.designsystem.component.EmptyState
 import com.bloom.core.designsystem.component.NoticeBanner
 import com.bloom.core.designsystem.component.SkeletonBlock
 import com.bloom.core.designsystem.theme.BloomDimens
 import com.bloom.core.designsystem.theme.BloomTheme
-import com.bloom.core.datastore.SettingsDataStore
 import com.bloom.core.location.LocationTracker
 import com.bloom.core.model.GuideSession
 import com.bloom.core.network.NetworkMonitor
@@ -93,6 +101,7 @@ class GuideViewModel @Inject constructor(
 
     fun next() = guideSessionRepository.next()
     fun board() = guideSessionRepository.board()
+    fun selectRoute(label: String) = guideSessionRepository.selectRoute(label)
     fun alight() = guideSessionRepository.alight()
     fun moveToStep(index: Int) = guideSessionRepository.moveToStep(index)
     fun correctStation(passedStops: Int) = guideSessionRepository.correctStation(passedStops)
@@ -233,8 +242,14 @@ fun GuideScreen(
                         Text(GuideNotification.statusText(current), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                current.arrival?.let { arrival ->
-                    ArrivalCard(arrivalCardText(arrival, upcomingBoarding(current)?.mode), onRetry = viewModel::retryArrival)
+                val routeChoices = routeChoiceSection(current)
+                if (routeChoices != null) {
+                    // 버스 여러 대 구간: 버스마다 카드를 보여 주고 탄 버스를 고르게 한다(#82)
+                    RouteChoiceCards(routeChoices, current.selectedRoute, onSelect = viewModel::selectRoute, onRetry = viewModel::retryArrival)
+                } else {
+                    current.arrival?.let { arrival ->
+                        ArrivalCard(arrivalCardText(arrival, upcomingBoarding(current)?.mode), onRetry = viewModel::retryArrival)
+                    }
                 }
 
                 if (canCorrectStation(current)) {
@@ -262,7 +277,8 @@ fun GuideScreen(
             }
             BloomPrimaryButton(
                 text = if (action == GuidePrimaryAction.REROUTE && rerouting) "경로를 찾는 중…" else action.label,
-                enabled = !(action == GuidePrimaryAction.REROUTE && rerouting),
+                enabled = !(action == GuidePrimaryAction.REROUTE && rerouting) &&
+                    !(action == GuidePrimaryAction.BOARD && current.needsRouteChoice),
                 large = true,
                 onClick = {
                     when (action) {
@@ -274,6 +290,7 @@ fun GuideScreen(
                     }
                 },
             )
+            // 주 버튼과 같은 폭. 두 글자 버튼의 바깥 여백이 같아 좌우 대칭
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 BloomTextButton("다음 단계로 넘기기", onClick = viewModel::next)
                 BloomTextButton("안내 종료", onClick = { showEndDialog = true }) // 작게, 오른쪽(오탭 방지)
@@ -391,6 +408,44 @@ private fun ArrivalCard(text: ArrivalCardText, onRetry: () -> Unit) {
             if (text.showRetry) BloomTextButton("다시 시도", onClick = onRetry)
             text.source?.let { Text("출처: $it", style = MaterialTheme.typography.labelSmall, color = BloomTheme.colors.textSecondary) }
         }
+    }
+}
+
+/** 버스 여러 대 구간의 탈 버스 고르기(#82). 카드 하나 = 버스 하나, 고른 카드는 테두리 · 배경 · ✓로 표시 */
+@Composable
+private fun RouteChoiceCards(section: RouteChoiceSection, selected: String?, onSelect: (String) -> Unit, onRetry: () -> Unit) {
+    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("탈 버스를 골라 주세요", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            section.baseTime?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = BloomTheme.colors.textSecondary) }
+        }
+        section.choices.forEach { choice ->
+            val isSelected = choice.label == selected
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isSelected) BloomTheme.colors.selectedBackground else MaterialTheme.colorScheme.surface,
+                ),
+                border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                shape = RoundedCornerShape(BloomDimens.CardRadius),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(choice.label) }),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp).alpha(if (section.dimmed) 0.55f else 1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(choice.label, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        choice.arrival?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = BloomTheme.colors.textSecondary) }
+                    }
+                    if (isSelected) Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        if (section.showRetry) BloomTextButton("도착 정보 다시 확인", onClick = onRetry)
+        section.source?.let { Text("출처: $it", style = MaterialTheme.typography.labelSmall, color = BloomTheme.colors.textSecondary) }
     }
 }
 
